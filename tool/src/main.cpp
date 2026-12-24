@@ -41,7 +41,7 @@ int main(int argc, char** argv, char **envp) {
         bracketry.add_option("parenthese", parentheseBrackets, "parenthese brackets");
        CLI11_PARSE(app, argc, argv);
 
-        namespaceName+=(out) ? outDirectory.filename().string(): "parse";
+        namespaceName+=(out) ? outDirectory.filename().display_string(): "parse";
         if(positional.size()>1){
             if(!std::filesystem::exists(outDirectory))std::filesystem::create_directories(outDirectory);
             std::filesystem::path filePath=positional.front();
@@ -56,7 +56,7 @@ int main(int argc, char** argv, char **envp) {
                 morpher(utf16, dagGraph);
                 lexerGenerator.appendToken("LEXER_ENDOFFILE");
                 std::string&& content=lexerGenerator();
-                std::ofstream os(outDirectory.string()+"/"+lexerGenerator.getParserClass()+".h");
+                std::ofstream os(outDirectory.native_encoded_string()+"/"+lexerGenerator.getParserClass()+".h");
                 std::copy(content.begin(), content.end(), std::ostreambuf_iterator<char>(os));
                 os.close();
                 if(graphit){

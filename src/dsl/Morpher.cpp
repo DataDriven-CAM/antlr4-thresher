@@ -73,7 +73,7 @@ namespace sylvanmats::dsl{
         std::vector<std::string_view>&& enumList=inject_graph(dagGraph, tokens);
         bool frag=false;
         auto u=*graph::find_vertex(dagGraph,vid);
-        std::cout<<"num u's "<<graph::num_vertices(dagGraph)<<" "<<graph::num_edges(dagGraph, u)<<std::endl;
+        //std::cout<<"num u's "<<graph::num_vertices(dagGraph)<<" "<<graph::num_edges(dagGraph, u)<<std::endl;
         for (auto&& oe : graph::views::incidence(dagGraph, u)) {
             auto o=*graph::find_vertex(dagGraph, oe.target_id);
             /*int status;
@@ -84,7 +84,7 @@ namespace sylvanmats::dsl{
             auto& nv=graph::vertex_value(dagGraph, o);
         std::u16string idlabel{};
             idlabel.assign(nu.start, nu.stop);
-            std::cout<<"nu ts "<<nu.token_start<<" "<<(nu.stop-nu.start)<<" "<<(nv.stop-nv.start)<<" "<<cv.to_bytes(idlabel)<<"\t\t"<<cv.to_bytes(label)<<" o inc edges#: "<<size(graph::edges(dagGraph, o))<<std::endl;
+            //std::cout<<"nu ts "<<nu.token_start<<" "<<(nu.stop-nu.start)<<" "<<(nv.stop-nv.start)<<" "<<cv.to_bytes(idlabel)<<"\t\t"<<cv.to_bytes(label)<<" o inc edges#: "<<size(graph::edges(dagGraph, o))<<std::endl;
             // if(nu.token_start==sylvanmats::antlr4::parse::ID){
             //     slabel.assign(nu.start, nu.stop);
             // }
@@ -106,7 +106,7 @@ namespace sylvanmats::dsl{
                 std::u16string parentT=tokenPrefix+slabel;
                 std::transform(cT.cbegin(), cT.cend(), cT.begin(), [](const char16_t& c){return std::toupper(c);});
                 std::transform(parentT.cbegin(), parentT.cend(), parentT.begin(), [](const char16_t& c){return std::toupper(c);});
-                 std::cout<<cv.to_bytes(label)<<" "<<cv.to_bytes(slabel)<<" COLON: "<<" "<<frag<<std::endl;
+                //std::cout<<cv.to_bytes(label)<<" "<<cv.to_bytes(slabel)<<" COLON: "<<" "<<frag<<std::endl;
                 std::string mode=(!currentMode.empty()) ? cv.to_bytes(currentMode.back()): "";
                 if(std::isupper(label.at(0)))
                     codeGenerator.appendLexerRuleClass(cv.to_bytes(label), mode, cv.to_bytes(cT), frag, cv.to_bytes(exprLine));

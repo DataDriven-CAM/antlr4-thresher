@@ -190,7 +190,7 @@ struct fmt::formatter<std::vector<std::tuple<std::string, std::string, std::stri
 //         std::cout<<"tokens "<<v.size()<<std::endl;
         for (int i= 0; i < v.size(); ++i){
             std::string iA=std::get<0>(v[i]);
-            std::string mA=(!std::get<1>(v[i]).empty())? "if(mode=="+std::get<1>(v[i])+"){" : "{";
+            std::string mA=(!std::get<1>(v[i]).empty())? "if(mode==MODE::"+std::get<1>(v[i])+"){" : "{";
             std::string tA=std::get<2>(v[i]);
             auto fArg=fmt::arg("function", iA);
             auto mArg=fmt::arg("mode", mA);
@@ -427,7 +427,10 @@ namespace sylvanmats::publishing{
         void setSuperClass(T superClass){this->superClass=superClass;};
         T& getSuperClass(){return superClass;};
         void setTokenPrefix(T tokenPrefix){this->tokenPrefix=tokenPrefix;};
-        void appendToken(T t){tokens.push_back(t);vertexList.push_back({t, tokenPrefix+t});};
+        void appendToken(T t){
+            if(std::any_of(tokens.begin(), tokens.end(), [&t](const T& existing){return existing.compare(t)==0;})) return;
+            tokens.push_back(t);vertexList.push_back({t, tokenPrefix+t});
+        };
         void appendLexerRuleClass(T t, T mode, T token, bool frag , T expr){
             lexerRuleClasses.push_back(std::make_tuple(t, expr));
             if(!mode.empty() && std::none_of(modes.begin(), modes.end(), [&mode](std::string& s){return s.compare(mode)==0;}))modes.push_back(mode);

@@ -28,6 +28,7 @@
 #include "parse/G4Reader.h"
 #include "dsl/Morpher.h"
 
+// #include "antlrv4/ANTLRv4Lexer.h"
 #include "io/tiny/TinyParser.h"
 #include "io/mini/MiniParser.h"
 #include "graph/views/dfs.hpp"
@@ -88,6 +89,7 @@ MinusMinus : Minus Minus;
 Double : '=';
 Minus : '-';
 Plus : '+';
+Times : '*';
 Digit : '0' .. '9';
 )";
     std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> utf16conv;
@@ -105,10 +107,43 @@ Digit : '0' .. '9';
         os.close();
     });
     //g4Reader.display();
-    CHECK_EQ(graph::num_vertices(g4Reader.dagGraph), 40);
-    CHECK_EQ(graph::num_edges(g4Reader.dagGraph), 39);
+    CHECK_EQ(graph::num_vertices(g4Reader.dagGraph), 44);
+    CHECK_EQ(graph::num_edges(g4Reader.dagGraph), 43);
     auto end = std::chrono::high_resolution_clock::now();
     std::cout << "elapsed time: " << std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count()*1.0e-9 << "s\n";
+    content=R"(// just a start
+
+parser grammar SmallParser;
+
+options {
+    tokenVocab = SmallLexer;
+}
+
+eq : term ((Plus|Minus) term)*;
+
+term : mconstant Times mconstant;
+mconstant : UnsignedInteger;
+)";
+
+    std::u16string utf16P = utf16conv.from_bytes(content);
+    sylvanmats::antlr4::parse::G4Reader g4ReaderP;
+    g4ReaderP(utf16P, [](std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options, sylvanmats::antlr4::parse::G& dagGraph){
+        std::string ns="sylvanmats::antlr4::parse";
+        sylvanmats::publishing::CodeGenerator<std::string> codeGenerator(ns);
+        std::filesystem::path directory="./";
+        sylvanmats::dsl::Morpher morpher(directory, codeGenerator);
+        morpher(utf16, dagGraph);
+        std::string&& content=codeGenerator();
+        std::ofstream os("../tmp/"+codeGenerator.getParserClass()+".h");
+        std::copy(content.begin(), content.end(), std::ostreambuf_iterator<char>(os));
+        os.close();
+    });
+    //g4Reader.display();
+    CHECK_EQ(graph::num_vertices(g4ReaderP.dagGraph), 32);
+    CHECK_EQ(graph::num_edges(g4ReaderP.dagGraph), 30);
+    auto end2 = std::chrono::high_resolution_clock::now();
+    std::cout << "elapsed time: " << std::chrono::duration_cast<std::chrono::nanoseconds>(end2-end).count()*1.0e-9 << "s\n";
+
 }
 
 TEST_CASE("test antlr4 lex basic parse"){
@@ -173,39 +208,63 @@ TEST_CASE("test antlr4 self parse"){
 }
 
 TEST_CASE("test xpath 3.1"){
-    std::filesystem::path filePath="../cpp_modules/grammars-v4/xpath/xpath31/XPath31Lexer.g4";
-    std::filesystem::path directory="./";
-    if(filePath.has_parent_path())
-        directory=filePath.parent_path();
-    sylvanmats::antlr4::parse::G4Reader g4Reader;
-    g4Reader(filePath, [&directory](std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options, sylvanmats::antlr4::parse::G& dagGraph){
-        std::string ns="sylvanmats::antlr4::parse";
-        sylvanmats::publishing::CodeGenerator<std::string> codeGenerator(ns);
-        sylvanmats::dsl::Morpher morpher(directory, codeGenerator);
-        morpher(utf16, dagGraph);
-        std::string&& content=codeGenerator();
-        std::ofstream os("../tmp/"+codeGenerator.getParserClass()+".h");
-        std::copy(content.begin(), content.end(), std::ostreambuf_iterator<char>(os));
-        os.close();
-   });
-    // std::cout<<"xpath31 parser"<<std::endl;
-    std::filesystem::path stFilePath="../cpp_modules/grammars-v4/xpath/xpath31/XPath31Parser.g4";
-    sylvanmats::antlr4::parse::G4Reader g4PReader;
-    g4PReader(stFilePath, [&directory](std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options, sylvanmats::antlr4::parse::G& dagGraph){
-        std::string ns="sylvanmats::antlr4::parse";
-        sylvanmats::publishing::CodeGenerator<std::string> codeGenerator(ns);
-        std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> utf16conv;
-        if(options.count(u"tokenVocab")){
-            // std::cout<<"xpath31 "<<utf16conv.to_bytes(options[u"tokenVocab"])<<" "<<codeGenerator.getParserClass()<<std::endl;
-            codeGenerator.setTokenVocab(utf16conv.to_bytes(options[u"tokenVocab"]));
-        }
-        sylvanmats::dsl::Morpher morpher(directory, codeGenerator);
-        morpher(utf16, dagGraph);
-        std::string&& content=codeGenerator();
-        std::ofstream os("../tmp/"+codeGenerator.getParserClass()+".h");
-        std::copy(content.begin(), content.end(), std::ostreambuf_iterator<char>(os));
-        os.close();
-    });
+    constexpr char8_t g4XPath31LexerBuffer[] ={
+#embed "XPath31Lexer.g4"
+        };
+
+    constexpr char8_t g4XPath31ParserBuffer[] ={
+#embed "XPath31Parser.g4"
+        };
+
+    REQUIRE(sizeof(g4XPath31LexerBuffer)>2);
+    REQUIRE(sizeof(g4XPath31ParserBuffer)>2);
+    using XPath31LexerType = std::tuple<cairns::fixed_stack<std::tuple<size_t, sylvanmats::metaphrase::g4_marker>, sizeof(g4XPath31LexerBuffer)>, cairns::fixed_stack<std::tuple<size_t, size_t, sylvanmats::metaphrase::EDGE_KIND, sylvanmats::metaphrase::MODE_CONTEXT>, sizeof(g4XPath31LexerBuffer)>>;
+    using XPath31ParserType = std::tuple<cairns::fixed_stack<std::tuple<size_t, sylvanmats::metaphrase::g4_marker>, sizeof(g4XPath31ParserBuffer)>, cairns::fixed_stack<std::tuple<size_t, size_t, sylvanmats::metaphrase::EDGE_KIND, sylvanmats::metaphrase::MODE_CONTEXT>, sizeof(g4XPath31ParserBuffer)>>;
+    static constexpr XPath31LexerType xPath31LexerAST = sylvanmats::antlr4::parse::G4Reader::bake(g4XPath31LexerBuffer);
+    static constexpr XPath31ParserType xPath31ParserAST = sylvanmats::antlr4::parse::G4Reader::bake(g4XPath31ParserBuffer);
+    CHECK_EQ(std::get<0>(xPath31LexerAST).size(), 86007);
+    CHECK_EQ(std::get<1>(xPath31LexerAST).size(), 86006);
+    static constexpr cairns::fixed_string<std::max(size_t{16384}, sizeof(g4XPath31LexerBuffer) * 16)> astGraph = sylvanmats::antlr4::parse::G4Reader::print<XPath31LexerType, sizeof(g4XPath31LexerBuffer) * 16>(xPath31LexerAST);
+    const std::string_view lexerView = astGraph.view();
+    std::cout << lexerView<<std::endl;
+    CHECK_EQ(std::get<0>(xPath31ParserAST).size(), 86007);
+    CHECK_EQ(std::get<1>(xPath31ParserAST).size(), 86006);
+    static constexpr cairns::fixed_string<std::max(size_t{16384}, sizeof(g4XPath31ParserBuffer) * 16)> astParserGraph = sylvanmats::antlr4::parse::G4Reader::print<XPath31ParserType, sizeof(g4XPath31ParserBuffer) * 16>(xPath31ParserAST);
+    const std::string_view parserView = astParserGraph.view();
+    std::cout << parserView<<std::endl;
+//     std::filesystem::path filePath="../cpp_modules/grammars-v4/xpath/xpath31/XPath31Lexer.g4";
+//     std::filesystem::path directory="./";
+//     if(filePath.has_parent_path())
+//         directory=filePath.parent_path();
+//     sylvanmats::antlr4::parse::G4Reader g4Reader;
+//     g4Reader(filePath, [&directory](std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options, sylvanmats::antlr4::parse::G& dagGraph){
+//         std::string ns="sylvanmats::antlr4::parse";
+//         sylvanmats::publishing::CodeGenerator<std::string> codeGenerator(ns);
+//         sylvanmats::dsl::Morpher morpher(directory, codeGenerator);
+//         morpher(utf16, dagGraph);
+//         std::string&& content=codeGenerator();
+//         std::ofstream os("../tmp/"+codeGenerator.getParserClass()+".h");
+//         std::copy(content.begin(), content.end(), std::ostreambuf_iterator<char>(os));
+//         os.close();
+//    });
+//     // std::cout<<"xpath31 parser"<<std::endl;
+//     std::filesystem::path stFilePath="../cpp_modules/grammars-v4/xpath/xpath31/XPath31Parser.g4";
+//     sylvanmats::antlr4::parse::G4Reader g4PReader;
+//     g4PReader(stFilePath, [&directory](std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options, sylvanmats::antlr4::parse::G& dagGraph){
+//         std::string ns="sylvanmats::antlr4::parse";
+//         sylvanmats::publishing::CodeGenerator<std::string> codeGenerator(ns);
+//         std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> utf16conv;
+//         if(options.count(u"tokenVocab")){
+//             // std::cout<<"xpath31 "<<utf16conv.to_bytes(options[u"tokenVocab"])<<" "<<codeGenerator.getParserClass()<<std::endl;
+//             codeGenerator.setTokenVocab(utf16conv.to_bytes(options[u"tokenVocab"]));
+//         }
+//         sylvanmats::dsl::Morpher morpher(directory, codeGenerator);
+//         morpher(utf16, dagGraph);
+//         std::string&& content=codeGenerator();
+//         std::ofstream os("../tmp/"+codeGenerator.getParserClass()+".h");
+//         std::copy(content.begin(), content.end(), std::ostreambuf_iterator<char>(os));
+//         os.close();
+//     });
 }
 
 TEST_CASE("test toml parse"){
@@ -313,6 +372,23 @@ TEST_CASE("test mini path parser"){
     });
     auto end = std::chrono::high_resolution_clock::now();
     std::cout << "elapsed time: " << std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count()*1.0e-9 << "s\n";
+}
+
+TEST_CASE("try generated ANTLR4 lexer"){
+    std::filesystem::path filePath="../cpp_modules/grammars-v4/toml/TomlLexer.g4";
+    std::filesystem::path directory="./";
+    if(filePath.has_parent_path())
+        directory=filePath.parent_path();
+    // sylvanmats::antlr4::antlrv4::ANTLRv4Lexer lexer;
+    // std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> utf16conv;
+    // const int fdAntlr = open(filePath.c_str(), O_RDONLY);
+    // mio::mmap_source mmapAntlr(fdAntlr, 0, mio::map_entire_file);
+    // std::u16string utf16 = utf16conv.from_bytes(mmapAntlr.begin());
+    // lexer(utf16, [](sylvanmats::antlr4::antlr4::LG& ldagGraph){
+    //     CHECK_EQ(graph::num_vertices(ldagGraph), 2);
+    //     CHECK_EQ(graph::vertices(ldagGraph).size(), 2);
+    //     CHECK_EQ(graph::num_edges(ldagGraph), 1);
+    // });
 }
 
 }

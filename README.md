@@ -1,6 +1,6 @@
 # antlr4-thresher lexer/parser in c++ 
 
-Attempting g4 reader and parser generator using modern c++ advantages.
+Attempting compile-time g4 reader and parser generator using modern c++ advantages.
 
 ## To build and test
 
@@ -25,13 +25,17 @@ cnpm lib
 cnpm test
 
 ```
-This also compiles a runner tool called cantlrtool(name may change).
+This also allows you to compile & parse your text where the parser is created compile-time.
 
-Example use
+Example compile-time use
 ```
-cantlrtool ../grammars-v4/xpath/xpath31/XPath31Lexer.g4 ../grammars-v4/xpath/xpath31/XPath31Parser.g4 -o ./include/io/xpath
+    constexpr char8_t g4XPath31LexerBuffer[] ={
+#embed "XPath31Lexer.g4"
+        };
 
-cantlrtool --help
+    constexpr char8_t g4XPath31ParserBuffer[] ={
+#embed "XPath31Parser.g4"
+        };
 
 ```
 default namespace "sylvanmats::antlr4::parse"

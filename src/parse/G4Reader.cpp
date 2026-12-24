@@ -1,5 +1,6 @@
 #include "parse/G4Reader.h"
 #include "parse/LineColumnFinder.h"
+#include "metaphrase/g4/GBackusNaurFormation.h"
 
 #include <ranges>
 #include "mio/mmap.hpp"
@@ -423,7 +424,11 @@ namespace sylvanmats::antlr4::parse {
                 vertices.push_back({.start=&(*temp), .stop=&(*it), .token_start=ARGUMENT});
                 edges.push_back(std::make_tuple(associates.top(), vertices.size()-1, 1));
                 vertices.push_back({.start=&(*it), .token_start=RBRACE});
-                std::cout<<"g4reader rbrace "<<cv.to_bytes(std::u16string(vertices.back().start, vertices.back().stop))<<std::endl;
+                if(vertices.back().stop<vertices.back().start)std::cout<<"g4reader rbrace error"<<static_cast<const void*>(vertices.back().start)<<", "<<static_cast<const void*>(vertices.back().stop)<<std::endl;
+                if(vertices.back().stop>=vertices.back().start){
+                    std::u16string label(vertices.back().start, vertices.back().stop);
+                    std::cout<<"g4reader rbrace "<<cv.to_bytes(label)<<std::endl;
+                }
                 ++it;
                 vertices.back().stop=&(*it);
                 edges.push_back(std::make_tuple(associates.top(), vertices.size()-1, 1));
@@ -543,4 +548,12 @@ namespace sylvanmats::antlr4::parse {
             if(size(graph::views::incidence(dagGraph, u))>0)std::cout<<std::endl;
         }
     }
+    static constexpr auto lexerAST = G4Reader::bake(g4LexerBuffer);
+    const sylvanmats::antlr4::parse::LexerType* globalLexerAST = &lexerAST;
+    static constexpr auto parserAST = G4Reader::bake(g4ParserBuffer);
+    const sylvanmats::antlr4::parse::ParserType* globalParserAST = &parserAST;
+    static constexpr cairns::fixed_string<std::max(size_t{16384}, sizeof(g4LexerBuffer) * 8)> astGraph = G4Reader::print<sylvanmats::antlr4::parse::LexerType, sizeof(g4LexerBuffer) * 8>(lexerAST);
+    const std::string_view globalASTGraph = astGraph.view();
+    static constexpr auto lexerGbnf = sylvanmats::metaphrase::g4::GBackusNaurFormation<sylvanmats::antlr4::parse::LexerType, sizeof(g4LexerBuffer)>{}(lexerAST);
+    const std::string_view globalLexerGbnf = lexerGbnf.view();
 }

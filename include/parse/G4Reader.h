@@ -26,6 +26,10 @@
 
 #include "parse/dag_graph.h"
 #include "parse/Exception.h"
+#include "parse/SchemaType.h"
+
+#include "metaphrase/CairnMarker.h"
+#include "cairns/graph_printer.h"
 
 namespace std{
     size_t u16ncmp(const char16_t* a, const char16_t* b, size_t n);
@@ -53,6 +57,36 @@ namespace sylvanmats::antlr4::parse {
         void operator()(std::filesystem::path& filePath, std::function<void(std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options, G& dagGraph)> apply);
         void operator()(std::u16string& utf16, std::function<void(std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options, G& dagGraph)> apply);
         void display();
+
+        template<size_t N>
+        static consteval auto bake(const char8_t (&buffer)[N]){
+            sylvanmats::metaphrase::CairnMarker<N> cairnMarker{};
+            return cairnMarker(std::u8string_view(buffer, N));
+        };
+        template<typename Type, size_t N>
+        static consteval cairns::fixed_string<std::max(size_t{16384}, N)> print(const Type& compiledData){
+                cairns::graph_printer<std::max(size_t{16384}, N)> printer{};
+                cairns::dfs(std::get<0>(compiledData), std::get<1>(compiledData), printer, 0);
+                printer.out+="\n";
+                printer.out+="# number of vertices: ";
+                printer.out.append_uint(std::get<0>(compiledData).size());
+                printer.out+=", number of edges: ";
+                printer.out.append_uint(std::get<1>(compiledData).size());
+                printer.out+="\n";
+                for (size_t i = 0; i < std::get<1>(compiledData).size(); ++i) {
+                    printer.out+="# ";
+                    printer.out.append_uint(std::get<0>(std::get<1>(compiledData)[i]));
+                    printer.out+=" ";
+                    printer.out.append_uint(std::get<1>(std::get<1>(compiledData)[i]));
+                    printer.out+=" ";
+                    printer.out.append_uint(std::get<2>(std::get<1>(compiledData)[i]));
+                    printer.out+=" ";
+                    printer.out.append_uint(std::get<3>(std::get<1>(compiledData)[i]));
+                    printer.out+="\n";
+                }
+                return printer.out;
+
+        };
 
     private:
         char16_t Esc=u'\\';
@@ -205,4 +239,8 @@ namespace sylvanmats::antlr4::parse {
         };
 
     };
+    extern const LexerType* globalLexerAST;
+    extern const ParserType* globalParserAST;
+    extern const std::string_view globalASTGraph;
+    extern const std::string_view globalLexerGbnf;
 }
