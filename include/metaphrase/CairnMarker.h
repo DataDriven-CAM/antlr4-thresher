@@ -125,22 +125,30 @@ namespace sylvanmats::metaphrase{
                         if(parentStack.size()>1)parentStack.pop();
                     }
                     else if(buffer[cursor]=='['){
+                        cursor++;
+                        size_t startOffset=cursor;
+                        while(cursor<buffer.size() && buffer[cursor]!=']'){if(buffer[cursor]=='\\' &&(buffer[cursor+1]=='\\' || buffer[cursor+1]==']')){cursor++;};cursor++;};
                         size_t idx1 = vertices.size();
-                        vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_RBRACKET, .parent=parentStack.back(), .start=cursor, .end=cursor});
-                        edges.emplace(parentStack.back(), idx1,  EDGE_EQ, MODE_DEFAULT);
-                        parentStack.push(std::get<0>(vertices.back()));
-                    }
-                    else if(buffer[cursor]==']'){
-                        size_t idx1 = vertices.size();
-                        vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_LBRACKET, .parent=parentStack.back(), .start=cursor, .end=cursor});
-                        edges.emplace(parentStack.back(), idx1,  EDGE_EQ, MODE_DEFAULT);
-                        if(parentStack.size()>1)parentStack.pop();
+                        vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_RBRACKET, .parent=parentStack.back(), .start=startOffset, .end=cursor});
+                        edges.emplace(parentStack.back(), idx1, EDGE_EQ, MODE_DEFAULT);
+                        cursor++;
+                        continue;
                     }
                     else if(buffer[cursor]==':'){
+                        auto& prev_marker = std::get<1>(vertices.back());
                         parentStack.push(std::get<0>(vertices.back()));
                         std::u8string_view text=buffer.substr(std::get<1>(vertices.back()).start, std::get<1>(vertices.back()).end-std::get<1>(vertices.back()).start);
-                        if(text.at(0)>=u8'A')std::get<1>(vertices.back()).marker=CAIRN_MARKER_LEXER_RULE;
-                        else if(text.at(0)>=u8'a')std::get<1>(vertices.back()).marker=CAIRN_MARKER_PARSER_RULE;
+                        if (!text.empty()) {
+                            if (text.at(0) >= u8'A' && text.at(0) <= u8'Z') {
+                                prev_marker.marker = CAIRN_MARKER_LEXER_RULE;
+                                if (prev_marker.parent < vertices.size() &&
+                                    std::get<1>(vertices[prev_marker.parent]).marker == CAIRN_MARKER_FRAGMENT) {
+                                    prev_marker.fragment = true;
+                                }
+                            } else if (text.at(0) >= u8'a' && text.at(0) <= u8'z') {
+                                prev_marker.marker = CAIRN_MARKER_PARSER_RULE;
+                            }
+                        }
                         size_t idx1 = vertices.size();
                         vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_COLON, .parent=parentStack.back(), .start=cursor, .end=cursor+1});
                         edges.emplace(parentStack.back(), idx1,  EDGE_EQ, MODE_DEFAULT);
@@ -180,17 +188,17 @@ namespace sylvanmats::metaphrase{
                         vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_ALT, .parent=parentStack.back(), .start=cursor, .end=cursor+1});
                         edges.emplace(parentStack.back(), idx1,  EDGE_EQ, MODE_DEFAULT);
                     }
-                    else if(buffer[cursor]=='-'){
-                        size_t idx1 = vertices.size();
-                        vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_DASH, .parent=parentStack.back(), .start=cursor, .end=cursor+1});
-                        edges.emplace(parentStack.back(), idx1,  EDGE_EQ, MODE_DEFAULT);
-                    }
                     else if(buffer[cursor]=='-' && buffer[cursor+1]=='>'){
                         size_t idx1 = vertices.size();
                         vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_ARROW, .parent=parentStack.back(), .start=cursor, .end=cursor+2});
                         edges.emplace(parentStack.back(), idx1,  EDGE_EQ, MODE_DEFAULT);
                         cursor+=2;
                         continue;
+                    }
+                    else if(buffer[cursor]=='-'){
+                        size_t idx1 = vertices.size();
+                        vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_DASH, .parent=parentStack.back(), .start=cursor, .end=cursor+1});
+                        edges.emplace(parentStack.back(), idx1,  EDGE_EQ, MODE_DEFAULT);
                     }
                     else if(buffer[cursor]=='.' && buffer[cursor+1]=='.'){
                         size_t idx1 = vertices.size();
@@ -206,7 +214,7 @@ namespace sylvanmats::metaphrase{
                     }
                     else if(buffer[cursor]=='~'){
                         size_t idx1 = vertices.size();
-                        vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_TILDE, .parent=parentStack.back(), .start=cursor, .end=cursor+5});
+                        vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_TILDE, .parent=parentStack.back(), .start=cursor, .end=cursor+1});
                         edges.emplace(parentStack.back(), idx1,  EDGE_EQ, MODE_DEFAULT);
                     }
                     else if(buffer[cursor]=='\\'){

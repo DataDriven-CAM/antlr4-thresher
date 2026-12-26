@@ -98,6 +98,7 @@ namespace sylvanmats{
         CAIRN_MARKER_STAR,
         CAIRN_MARKER_QUESTION_MARK,
         CAIRN_MARKER_DASH,
+        CAIRN_MARKER_POUND,
         CAIRN_MARKER_TILDE,
         CAIRN_MARKER_ARROW,
         CAIRN_MARKER_DOT_DOT,
@@ -124,6 +125,7 @@ namespace sylvanmats{
         [[=cairns::skip_print{}]] size_t parent=0;
         size_t start=0;
         size_t end=0;
+        bool fragment{false};
     };
 
     }
