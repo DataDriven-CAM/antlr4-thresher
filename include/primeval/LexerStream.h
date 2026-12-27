@@ -207,11 +207,11 @@ private:
             return false;
         }
 
-        cairns::fixed_stack<size_t, 64> rep_positions{};
+        cairns::fixed_stack<size_t, 512> rep_positions{};
         rep_positions.push(pos);
 
         size_t cur = pos;
-        while (rep_positions.size() < 64) {
+        while (rep_positions.size() < 512) {
             size_t next_pos = cur;
             if (!match_single_atom(atoms, idx, cur, next_pos) || next_pos == cur) break;
             rep_positions.push(next_pos);

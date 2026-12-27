@@ -265,11 +265,11 @@ private:
         choices_.push(0);
 
         struct RepCP { size_t token_pos; size_t choice_pos; };
-        cairns::fixed_stack<RepCP, 64> cps{};
+        cairns::fixed_stack<RepCP, 256> cps{};
         cps.push(RepCP{pos, choices_.size()});
 
         size_t cur = pos;
-        while (cps.size() < 64) {
+        while (cps.size() < 256) {
             size_t saved = choices_.size();
             size_t next_pos = cur;
             if (!match_single_atom(atoms, idx, cur, next_pos) || next_pos == cur) {

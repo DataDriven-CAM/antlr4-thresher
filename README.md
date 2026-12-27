@@ -48,7 +48,7 @@ You can define your token enum or get them from the lexer and parser. I supoose 
 
 ### Initial sense of speed:
 
-XPath31Lexer.g4 & XPath31Parser.g4 were generated at compie time andran over the 1368 xpath examples in:
+XPath31Lexer.g4 & XPath31Parser.g4 were generated at compile time andran over the 1367 xpath examples in:
 ```
     std::filesystem::path expressionsPath="../cpp_modules/grammars-v4/xpath/xpath31/examples/expressions.txt";
 ```
