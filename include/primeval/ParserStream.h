@@ -105,78 +105,58 @@ struct ParseEvent {
 template <
     typename CompiledParserType,
     typename TokenKind = uint16_t,
-    size_t MaxTokens = 1024,
-    size_t MaxEvents = 32768
+    size_t MaxTokens = 2048,
+    size_t MaxChoices = 4096
 >
 class ParserStream {
 private:
     const CompiledParserType& parser_;
     cairns::fixed_stack<LexerToken<TokenKind>, MaxTokens> tokens_{};
-    cairns::fixed_stack<ParseEvent, MaxEvents> events_{};
+    cairns::fixed_stack<uint16_t, MaxChoices> choices_{};
+    size_t replay_cursor_{0};
     size_t max_furthest_pos_{0};
 
     [[nodiscard]] constexpr LexerToken<TokenKind> token_at(size_t pos) const noexcept {
-        if (pos < tokens_.size()) {
-            return tokens_[pos];
-        }
-        return tokens_.back(); // EOF sentinel
+        if (pos < tokens_.size()) return tokens_[pos];
+        return tokens_.back();
     }
 
-    constexpr void truncate_events(size_t target_size) noexcept {
-        while (events_.size() > target_size) {
-            events_.pop();
-        }
+    constexpr void truncate_choices(size_t target) noexcept {
+        while (choices_.size() > target) choices_.pop();
     }
 
     [[nodiscard]] static constexpr size_t find_next_alt(
-        const auto& atoms,
-        size_t idx,
-        size_t group_end,
-        uint16_t target_depth
+        const auto& atoms, size_t idx, size_t group_end, uint16_t target_depth
     ) noexcept {
         for (size_t k = idx; k < group_end; ++k) {
-            if (atoms[k].kind == ParserAtomKind::alt && atoms[k].paren_depth == target_depth) {
-                return k;
-            }
+            if (atoms[k].kind == ParserAtomKind::alt && atoms[k].paren_depth == target_depth) return k;
         }
         return group_end;
     }
 
+    // --- Phase 1: Pure Recognition (Records only winning branch/rep choices) ---
+
     [[nodiscard]] constexpr bool match_single_atom(
-        const auto& atoms,
-        size_t atom_idx,
-        size_t pos,
-        size_t& out_pos
+        const auto& atoms, size_t atom_idx, size_t pos, size_t& out_pos
     ) noexcept {
         const auto& atom = atoms[atom_idx];
         switch (atom.kind) {
-            case ParserAtomKind::eof_token: {
-                if (token_at(pos).is_eof()) {
-                    out_pos = pos;
-                    return true;
-                }
+            case ParserAtomKind::eof_token:
+                if (token_at(pos).is_eof()) { out_pos = pos; return true; }
                 return false;
-            }
             case ParserAtomKind::terminal: {
                 const auto& tok = token_at(pos);
                 if (!tok.is_eof() && static_cast<uint16_t>(tok.kind) == atom.symbol_id) {
-                    events_.push(ParseEvent{
-                        .kind      = ParseEventKind::consume_token,
-                        .id        = atom.symbol_id,
-                        .token_pos = pos
-                    });
                     out_pos = pos + 1;
                     if (out_pos > max_furthest_pos_) max_furthest_pos_ = out_pos;
                     return true;
                 }
                 return false;
             }
-            case ParserAtomKind::nonterminal: {
-                return parse_rule(atom.symbol_id, pos, out_pos);
-            }
-            case ParserAtomKind::lparen: {
+            case ParserAtomKind::nonterminal:
+                return match_rule(atom.symbol_id, pos, out_pos);
+            case ParserAtomKind::lparen:
                 return match_sequence(atoms, atom_idx + 1, atom.match_index, atom.paren_depth, pos, out_pos);
-            }
             default:
                 out_pos = pos;
                 return true;
@@ -184,16 +164,9 @@ private:
     }
 
     [[nodiscard]] constexpr bool match_branch(
-        const auto& atoms,
-        size_t idx,
-        size_t seq_end,
-        size_t pos,
-        size_t& out_pos
+        const auto& atoms, size_t idx, size_t seq_end, size_t pos, size_t& out_pos
     ) noexcept {
-        if (idx >= seq_end) {
-            out_pos = pos;
-            return true;
-        }
+        if (idx >= seq_end) { out_pos = pos; return true; }
 
         const auto& atom = atoms[idx];
         size_t next_idx = (atom.kind == ParserAtomKind::lparen) ? (atom.match_index + 1) : (idx + 1);
@@ -206,184 +179,211 @@ private:
         }
 
         if (q == AtomQuantifier::optional) {
-            size_t saved_events = events_.size();
+            size_t choice_slot = choices_.size();
+            choices_.push(0);
             if (atom.non_greedy) {
+                choices_[choice_slot] = 0;
                 if (match_branch(atoms, next_idx, seq_end, pos, out_pos)) return true;
-                truncate_events(saved_events);
+                truncate_choices(choice_slot + 1);
+                choices_[choice_slot] = 1;
                 size_t mid_pos = pos;
-                if (match_single_atom(atoms, idx, pos, mid_pos)) {
-                    if (match_branch(atoms, next_idx, seq_end, mid_pos, out_pos)) return true;
-                }
-                truncate_events(saved_events);
+                if (match_single_atom(atoms, idx, pos, mid_pos) &&
+                    match_branch(atoms, next_idx, seq_end, mid_pos, out_pos)) return true;
+                truncate_choices(choice_slot);
                 return false;
             }
-
+            choices_[choice_slot] = 1;
             size_t mid_pos = pos;
-            if (match_single_atom(atoms, idx, pos, mid_pos)) {
-                if (match_branch(atoms, next_idx, seq_end, mid_pos, out_pos)) return true;
-            }
-            truncate_events(saved_events);
-            return match_branch(atoms, next_idx, seq_end, pos, out_pos);
-        }
-
-        // Greedy (*, +) or non-greedy (*?, +?) repetition with event rollback
-        size_t min_reps = (q == AtomQuantifier::plus) ? 1 : 0;
-
-        if (atom.non_greedy) {
-            size_t cur = pos;
-            size_t reps = 0;
-            while (reps < min_reps) {
-                size_t next_pos = cur;
-                if (!match_single_atom(atoms, idx, cur, next_pos) || next_pos == cur) return false;
-                cur = next_pos;
-                ++reps;
-            }
-            while (true) {
-                size_t saved_events = events_.size();
-                if (match_branch(atoms, next_idx, seq_end, cur, out_pos)) return true;
-                truncate_events(saved_events);
-
-                size_t next_pos = cur;
-                if (!match_single_atom(atoms, idx, cur, next_pos) || next_pos == cur) break;
-                cur = next_pos;
-            }
+            if (match_single_atom(atoms, idx, pos, mid_pos) &&
+                match_branch(atoms, next_idx, seq_end, mid_pos, out_pos)) return true;
+            truncate_choices(choice_slot + 1);
+            choices_[choice_slot] = 0;
+            if (match_branch(atoms, next_idx, seq_end, pos, out_pos)) return true;
+            truncate_choices(choice_slot);
             return false;
         }
 
-        struct RepCheckpoint {
-            size_t token_pos;
-            size_t event_pos;
-        };
+        // Repetition (*, +, *?, +?): record winning repetition count in choice_slot
+        size_t min_reps = (q == AtomQuantifier::plus) ? 1 : 0;
+        size_t choice_slot = choices_.size();
+        choices_.push(0);
 
-        cairns::fixed_stack<RepCheckpoint, 128> checkpoints{};
-        checkpoints.push(RepCheckpoint{.token_pos = pos, .event_pos = events_.size()});
+        struct RepCP { size_t token_pos; size_t choice_pos; };
+        cairns::fixed_stack<RepCP, 64> cps{};
+        cps.push(RepCP{pos, choices_.size()});
 
         size_t cur = pos;
-        while (checkpoints.size() < 128) {
-            size_t saved_events = events_.size();
+        while (cps.size() < 64) {
+            size_t saved = choices_.size();
             size_t next_pos = cur;
             if (!match_single_atom(atoms, idx, cur, next_pos) || next_pos == cur) {
-                truncate_events(saved_events);
+                truncate_choices(saved);
                 break;
             }
-            checkpoints.push(RepCheckpoint{.token_pos = next_pos, .event_pos = events_.size()});
+            cps.push(RepCP{next_pos, choices_.size()});
             cur = next_pos;
         }
 
-        while (checkpoints.size() > min_reps) {
-            RepCheckpoint cp = checkpoints.back();
-            checkpoints.pop();
-            truncate_events(cp.event_pos);
-            if (match_branch(atoms, next_idx, seq_end, cp.token_pos, out_pos)) {
-                return true;
+        if (atom.non_greedy) {
+            for (size_t k = min_reps; k < cps.size(); ++k) {
+                truncate_choices(cps[k].choice_pos);
+                choices_[choice_slot] = static_cast<uint16_t>(k);
+                if (match_branch(atoms, next_idx, seq_end, cps[k].token_pos, out_pos)) return true;
+            }
+        } else {
+            for (size_t k = cps.size(); k > min_reps; --k) {
+                size_t rep = k - 1;
+                truncate_choices(cps[rep].choice_pos);
+                choices_[choice_slot] = static_cast<uint16_t>(rep);
+                if (match_branch(atoms, next_idx, seq_end, cps[rep].token_pos, out_pos)) return true;
             }
         }
+
+        truncate_choices(choice_slot);
         return false;
     }
 
-[[nodiscard]] constexpr bool match_sequence(
-    const auto& atoms,
-    size_t group_start,
-    size_t group_end,
-    uint16_t target_depth,
-    size_t pos,
-    size_t& out_pos
-) noexcept {
-    size_t branch_start = group_start;
-    while (branch_start <= group_end) {
-        size_t saved_events = events_.size();
-        size_t alt_idx = find_next_alt(atoms, branch_start, group_end, target_depth);
-        if (match_branch(atoms, branch_start, alt_idx, pos, out_pos)) {
-        return true;
-        }
-        truncate_events(saved_events);
-        if (alt_idx >= group_end) break;
+    [[nodiscard]] constexpr bool match_sequence(
+        const auto& atoms, size_t group_start, size_t group_end,
+        uint16_t target_depth, size_t pos, size_t& out_pos
+    ) noexcept {
+        size_t choice_slot = choices_.size();
+        choices_.push(0);
+
+        uint16_t alt_num = 0;
+        size_t branch_start = group_start;
+        while (branch_start <= group_end) {
+            truncate_choices(choice_slot + 1);
+            choices_[choice_slot] = alt_num;
+            size_t alt_idx = find_next_alt(atoms, branch_start, group_end, target_depth);
+            if (match_branch(atoms, branch_start, alt_idx, pos, out_pos)) {
+                return true;
+            }
+            if (alt_idx >= group_end) break;
             branch_start = alt_idx + 1;
+            ++alt_num;
+        }
+        truncate_choices(choice_slot);
+        return false;
     }
-    return false;
-};
 
-[[nodiscard]] constexpr bool parse_rule(uint16_t rule_id, size_t pos, size_t& out_pos) noexcept {
-    const auto* rule = parser_.find_rule(rule_id);
-    if (rule == nullptr) return false;
-    size_t saved_events = events_.size();
-    events_.push(ParseEvent{
-    .kind      = ParseEventKind::enter_rule,
-    .id        = rule_id,
-    .token_pos = pos
-    });
-    if (match_sequence(rule->atoms, 0, rule->atoms.size(), 0, pos, out_pos)) {
-    events_.push(ParseEvent{
-    .kind      = ParseEventKind::exit_rule,
-    .id        = rule_id,
-    .token_pos = (out_pos > 0 ? out_pos - 1 : pos)
-    });
-    return true;
-};
+    [[nodiscard]] constexpr bool match_rule(uint16_t rule_id, size_t pos, size_t& out_pos) noexcept {
+        const auto* rule = parser_.find_rule(rule_id);
+        if (rule == nullptr) return false;
+        return match_sequence(rule->atoms, 0, rule->atoms.size(), 0, pos, out_pos);
+    }
 
-truncate_events(saved_events);
-    return false;
-};
+    // --- Phase 2: Zero-Backtracking Deterministic Visitor Emission ---
 
     template <typename Visitor>
-    constexpr void replay_events(Visitor& visitor) const noexcept {
-        for (size_t i = 0; i < events_.size(); ++i) {
-            const auto& ev = events_[i];
-            if (ev.kind == ParseEventKind::enter_rule) {
-                if constexpr (requires { visitor.on_enter_rule(ev.id, token_at(ev.token_pos)); }) {
-                    visitor.on_enter_rule(ev.id, token_at(ev.token_pos));
+    constexpr void emit_single_atom(
+        const auto& atoms, size_t atom_idx, size_t& pos, Visitor& visitor
+    ) const noexcept {
+        const auto& atom = atoms[atom_idx];
+        switch (atom.kind) {
+            case ParserAtomKind::terminal: {
+                if constexpr (requires { visitor.on_token(token_at(pos)); }) {
+                    visitor.on_token(token_at(pos));
                 }
-            } else if (ev.kind == ParseEventKind::consume_token) {
-                if constexpr (requires { visitor.on_token(token_at(ev.token_pos)); }) {
-                    visitor.on_token(token_at(ev.token_pos));
-                }
-            } else if (ev.kind == ParseEventKind::exit_rule) {
-                if constexpr (requires { visitor.on_exit_rule(ev.id, token_at(ev.token_pos)); }) {
-                    visitor.on_exit_rule(ev.id, token_at(ev.token_pos));
+                ++pos;
+                break;
+            }
+            case ParserAtomKind::nonterminal:
+                emit_rule(atom.symbol_id, pos, visitor);
+                break;
+            case ParserAtomKind::lparen:
+                emit_sequence(atoms, atom_idx + 1, atom.match_index, atom.paren_depth, pos, visitor);
+                break;
+            default:
+                break;
+        }
+    }
+
+    template <typename Visitor>
+    constexpr void emit_branch(
+        const auto& atoms, size_t idx, size_t seq_end, size_t& pos, Visitor& visitor
+    ) const noexcept {
+        while (idx < seq_end) {
+            const auto& atom = atoms[idx];
+            size_t next_idx = (atom.kind == ParserAtomKind::lparen) ? (atom.match_index + 1) : (idx + 1);
+            if (atom.quantifier == AtomQuantifier::once) {
+                emit_single_atom(atoms, idx, pos, visitor);
+            } else {
+                uint16_t reps = choices_[const_cast<ParserStream*>(this)->replay_cursor_++];
+                for (uint16_t r = 0; r < reps; ++r) {
+                    emit_single_atom(atoms, idx, pos, visitor);
                 }
             }
+            idx = next_idx;
+        }
+    }
+
+    template <typename Visitor>
+    constexpr void emit_sequence(
+        const auto& atoms, size_t group_start, size_t group_end,
+        uint16_t target_depth, size_t& pos, Visitor& visitor
+    ) const noexcept {
+        uint16_t chosen_alt = choices_[const_cast<ParserStream*>(this)->replay_cursor_++];
+        uint16_t alt_num = 0;
+        size_t branch_start = group_start;
+        while (branch_start <= group_end) {
+            size_t alt_idx = find_next_alt(atoms, branch_start, group_end, target_depth);
+            if (alt_num == chosen_alt) {
+                emit_branch(atoms, branch_start, alt_idx, pos, visitor);
+                return;
+            }
+            if (alt_idx >= group_end) break;
+            branch_start = alt_idx + 1;
+            ++alt_num;
+        }
+    }
+
+    template <typename Visitor>
+    constexpr void emit_rule(uint16_t rule_id, size_t& pos, Visitor& visitor) const noexcept {
+        const auto* rule = parser_.find_rule(rule_id);
+        if (rule == nullptr) return;
+        if constexpr (requires { visitor.on_enter_rule(rule_id, token_at(pos)); }) {
+            visitor.on_enter_rule(rule_id, token_at(pos));
+        }
+        emit_sequence(rule->atoms, 0, rule->atoms.size(), 0, pos, visitor);
+        if constexpr (requires { visitor.on_exit_rule(rule_id, token_at(pos > 0 ? pos - 1 : pos)); }) {
+            visitor.on_exit_rule(rule_id, token_at(pos > 0 ? pos - 1 : pos));
         }
     }
 
 public:
     template <typename LexerStreamType>
-    constexpr ParserStream(const CompiledParserType& parser, LexerStreamType& lexer_stream) noexcept
-        : parser_(parser) {
-        while (tokens_.size() + 1 < MaxTokens) {
-            auto tok = lexer_stream.next();
-            tokens_.push(tok);
-            if (tok.is_eof()) break;
-        }
-        if (tokens_.empty() || !tokens_.back().is_eof()) {
-            tokens_.push(LexerToken<TokenKind>{}); // Ensure EOF sentinel is present
-        }
-    }
-
-    template <typename Visitor>
-    [[nodiscard]] constexpr bool parse(uint16_t start_rule_id, Visitor& visitor) noexcept {
-        truncate_events(0);
-        max_furthest_pos_ = 0;
-        size_t end_pos = 0;
-        if (!parse_rule(start_rule_id, 0, end_pos)) {
-            return false;
-        }
-        replay_events(visitor);
-        return true;
-    }
-
-    [[nodiscard]] constexpr auto parse_cst(uint16_t start_rule_id, bool& ok) noexcept {
-        cst_collector<8192, 8192, 256> collector{};
-        ok = parse(start_rule_id, collector);
-        return collector.result();
-    }
-
-    [[nodiscard]] constexpr size_t furthest_token_index() const noexcept {
-        return max_furthest_pos_;
-    }
-
-    [[nodiscard]] constexpr LexerToken<TokenKind> furthest_token() const noexcept {
-        return token_at(max_furthest_pos_);
-    }
+constexpr ParserStream(const CompiledParserType& parser, LexerStreamType& lexer_stream) noexcept
+: parser_(parser) {
+while (tokens_.size() + 1 < MaxTokens) {
+auto tok = lexer_stream.next();
+tokens_.push(tok);
+if (tok.is_eof()) break;
+}
+if (tokens_.empty() || !tokens_.back().is_eof()) {
+tokens_.push(LexerToken<TokenKind>{});
+}
+}
+template <typename Visitor>
+[[nodiscard]] constexpr bool parse(uint16_t start_rule_id, Visitor& visitor) noexcept {
+truncate_choices(0);
+max_furthest_pos_ = 0;
+size_t end_pos = 0;
+if (!match_rule(start_rule_id, 0, end_pos)) {
+return false;
+}
+replay_cursor_ = 0;
+size_t emit_pos = 0;
+emit_rule(start_rule_id, emit_pos, visitor);
+return true;
+}
+[[nodiscard]] constexpr auto parse_cst(uint16_t start_rule_id, bool& ok) noexcept {
+cst_collector<4096, 4096, 256> collector{};
+ok = parse(start_rule_id, collector);
+return collector.result();
+}
+[[nodiscard]] constexpr size_t furthest_token_index() const noexcept { return max_furthest_pos_; }
+[[nodiscard]] constexpr LexerToken<TokenKind> furthest_token() const noexcept { return token_at(max_furthest_pos_); }
 };
 
 template <typename CompiledParserType, typename TokenKind, typename RuleTable>

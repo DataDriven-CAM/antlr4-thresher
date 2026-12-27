@@ -33,6 +33,7 @@
 #include "primeval/LexerGenerator.h"
 #include "primeval/LexerStream.h"
 #include "primeval/ParserGenerator.h"
+#include "primeval/ParserStream.h"
 
 #include "graph/views/dfs.hpp"
 
@@ -40,12 +41,14 @@
 
 void handle_contract_violation(const std::contracts::contract_violation& violation) noexcept {
     std::fprintf(
-        stderr,
+        stdout,
         "Contract violation in %s:%u: %s\n",
         violation.location().file_name(),
         violation.location().line(),
         violation.comment()
     );
+    std::cout<<"handle_contract_violation: "<<std::endl;
+    std::fflush(stdout);
     std::abort();
 }
 
@@ -90,7 +93,7 @@ TEST_CASE("test u16 fmt formatting"){
     CHECK_EQ(content, contentResults);
 }
 
-TEST_CASE("test graph-v3"){
+TEST_CASE("test stratum & amet graph libraries"){
     std::string content=R"(lexer grammar NLPLexer;
 tokens { STRING }
 )";
@@ -321,112 +324,9 @@ TEST_CASE("test xpath 3.1"){
 
     constexpr std::u8string_view lexerSrc{g4XPath31LexerBuffer, sizeof(g4XPath31LexerBuffer)};
 
-    // // 1. Compile-time sanity checks on .rodata rule table
-    // static_assert(!compiledXPath31Lexer.empty());
-    // static_assert(compiledXPath31Lexer.size() > 80); // XPath 3.1 has ~100+ lexer/fragment rules
-
-    // std::cout<<"xPath31LexerAST size "<<std::get<0>(xPath31LexerAST).size()<<" max_size() / capacity() "<<(compiledXPath31Lexer.max_size() / compiledXPath31Lexer.capacity())<<std::endl;
-    // constexpr auto* digitsRule = find_compiled_rule(compiledXPath31Lexer, lexerSrc, u8"Digits");
-    // // static_assert(digitsRule != nullptr);
-    // // static_assert(digitsRule->is_fragment);
-    // // static_assert(!digitsRule->atoms.empty());
-
-    // constexpr auto* wsRule = find_compiled_rule(compiledXPath31Lexer, lexerSrc, u8"Whitespace");
-    // // static_assert(wsRule != nullptr);
-    // // static_assert(wsRule->is_skip);
-
-    // // 2. Runtime doctest assertions & diagnostic dump
-    // CHECK(digitsRule->atoms[0].kind == sylvanmats::primeval::LexerAtomKind::char_class);
-    // REQUIRE(!digitsRule->atoms[0].char_ranges.empty());
-    // CHECK(digitsRule->atoms[0].char_ranges[0].first == U'0');
-    // CHECK(digitsRule->atoms[0].char_ranges[0].last == U'9');
-
-    // // Optional: print summary of compiled rules, char ranges, and commands
-    // for (size_t i = 0; i < compiledXPath31Lexer.size(); ++i) {
-    //     const auto& r = compiledXPath31Lexer[i];
-    //     auto name = rule_name_view(lexerSrc, r.name_start, r.name_end);
-    //     std::string_view sv(reinterpret_cast<const char*>(name.data()), name.size());
-    //     MESSAGE("Rule[", i, "]: ", sv,
-    //             " (fragment=", r.is_fragment,
-    //             ", skip=", r.is_skip,
-    //             ", atoms=", r.atoms.size(),
-    //             ", cmds=", r.commands.size(), ")");
-
-    //     for (size_t a = 0; a < r.atoms.size(); ++a) {
-    //         if (r.atoms[a].kind == sylvanmats::primeval::LexerAtomKind::char_class) {
-    //             for (size_t c = 0; c < r.atoms[a].char_ranges.size(); ++c) {
-    //                 const auto& rng = r.atoms[a].char_ranges[c];
-    //                 MESSAGE("  CharRange: U+", std::hex, static_cast<uint32_t>(rng.first),
-    //                         " .. U+", static_cast<uint32_t>(rng.last), std::dec);
-    //             }
-    //         }
-    //     }
-    // }
-
 static_assert(!compiledXPath31Lexer.rules.empty());
 MESSAGE("Total compiled rules: ", compiledXPath31Lexer.rules.size());
 
-// for (size_t i = 0; i < compiledXPath31Lexer.size(); ++i) {
-//     const auto& r = compiledXPath31Lexer[i];
-//     auto name = rule_name_view(lexerSrc, r.name_start, r.name_end);
-//     std::string_view sv(reinterpret_cast<const char*>(name.data()), name.size());
-//     std::cout << "Rule[" << i << "]: " << sv
-//               << " (fragment=" << r.is_fragment
-//               << ", skip=" << r.is_skip
-//               << ", atoms=" << r.atoms.size()
-//               << ", cmds=" << r.commands.size() << ")\n";
-// }
-// const auto& verts = std::get<0>(xPath31LexerAST);
-// std::cout << "Total vertices: " << verts.size() << "\n";
-// for (size_t i = verts.size() > 390 ? verts.size() - 430 : 0; i < verts.size(); ++i) {
-//     const auto& m = std::get<1>(verts[i]);
-//     auto sv = lexerSrc.substr(m.start, std::min(m.end - m.start, size_t{30}));
-//     std::cout << "V[" << i << "] marker=" << static_cast<int>(m.marker)
-//               << " parent=" << m.parent
-//               << " text='" << std::string_view(reinterpret_cast<const char*>(sv.data()), sv.size()) << "'\n";
-// }
-
-// // Compile-time checked IDs directly from grammar rule names:
-// static constexpr uint16_t TOK_QNAME = compiledXPath31Lexer.token_id<"QName">(grammarSrc);
-// static constexpr uint16_t TOK_SS    = compiledXPath31Lexer.token_id<"SS">(grammarSrc);
-
-// sylvanmats::primeval::LexerStream stream(compiledXPath31Lexer, grammarSrc, expr);
-// auto t0 = stream.next();
-// CHECK(t0.kind == TOK_SS);
-
-//     std::filesystem::path filePath="../cpp_modules/grammars-v4/xpath/xpath31/XPath31Lexer.g4";
-//     std::filesystem::path directory="./";
-//     if(filePath.has_parent_path())
-//         directory=filePath.parent_path();
-//     sylvanmats::antlr4::parse::G4Reader g4Reader;
-//     g4Reader(filePath, [&directory](std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options, sylvanmats::antlr4::parse::G& dagGraph){
-//         std::string ns="sylvanmats::antlr4::parse";
-//         sylvanmats::publishing::CodeGenerator<std::string> codeGenerator(ns);
-//         sylvanmats::dsl::Morpher morpher(directory, codeGenerator);
-//         morpher(utf16, dagGraph);
-//         std::string&& content=codeGenerator();
-//         std::ofstream os("../tmp/"+codeGenerator.getParserClass()+".h");
-//         std::copy(content.begin(), content.end(), std::ostreambuf_iterator<char>(os));
-//         os.close();
-//    });
-//     // std::cout<<"xpath31 parser"<<std::endl;
-//     std::filesystem::path stFilePath="../cpp_modules/grammars-v4/xpath/xpath31/XPath31Parser.g4";
-//     sylvanmats::antlr4::parse::G4Reader g4PReader;
-//     g4PReader(stFilePath, [&directory](std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options, sylvanmats::antlr4::parse::G& dagGraph){
-//         std::string ns="sylvanmats::antlr4::parse";
-//         sylvanmats::publishing::CodeGenerator<std::string> codeGenerator(ns);
-//         std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> utf16conv;
-//         if(options.count(u"tokenVocab")){
-//             // std::cout<<"xpath31 "<<utf16conv.to_bytes(options[u"tokenVocab"])<<" "<<codeGenerator.getParserClass()<<std::endl;
-//             codeGenerator.setTokenVocab(utf16conv.to_bytes(options[u"tokenVocab"]));
-//         }
-//         sylvanmats::dsl::Morpher morpher(directory, codeGenerator);
-//         morpher(utf16, dagGraph);
-//         std::string&& content=codeGenerator();
-//         std::ofstream os("../tmp/"+codeGenerator.getParserClass()+".h");
-//         std::copy(content.begin(), content.end(), std::ostreambuf_iterator<char>(os));
-//         os.close();
-//     });
     static constexpr auto compiledXPath31Parser =
         sylvanmats::primeval::ParserGenerator<>::generate(
             g4XPath31ParserBuffer,
@@ -635,6 +535,66 @@ TEST_CASE("XPath31 ParserGenerator over xPath31ParserAST") {
     CHECK(unresolvedTerminals == 0);
     MESSAGE("Total compiled parser rules: ", compiledParser.size(),
             " (left-recursive=", leftRecursiveCount, ")");
+}
+
+TEST_CASE("XPath31 ParserStream end-to-end parse and cairns CST") {
+    static constexpr char8_t g4LexerBuf[] = {
+        #embed "XPath31Lexer.g4"
+    };
+    static constexpr char8_t g4ParserBuf[] = {
+        #embed "XPath31Parser.g4"
+    };
+
+    static constexpr auto lexerAST  = sylvanmats::antlr4::parse::G4Reader::bake(g4LexerBuf);
+    static constexpr auto parserAST = sylvanmats::antlr4::parse::G4Reader::bake(g4ParserBuf);
+
+    static constexpr auto compiledLexer =
+        sylvanmats::primeval::LexerGenerator<>::generate(g4LexerBuf, lexerAST);
+    static constexpr auto compiledParser =
+        sylvanmats::primeval::ParserGenerator<>::generate(
+            g4ParserBuf, parserAST, g4LexerBuf, compiledLexer
+        );
+
+    constexpr std::u8string_view lexerSrc{g4LexerBuf, sizeof(g4LexerBuf)};
+    constexpr std::u8string_view parserSrc{g4ParserBuf, sizeof(g4ParserBuf)};
+    static constexpr uint16_t RULE_XPATH = compiledParser.rule_id<"xpath">(parserSrc);
+
+    constexpr std::u8string_view expr = u8"//book[@price >= 12.50 and count(author) > 1]/title";
+    sylvanmats::primeval::LexerStream lexStream(compiledLexer, lexerSrc, expr);
+    sylvanmats::primeval::ParserStream parserStream(compiledParser, lexStream);
+
+    bool ok = false;
+    auto cst = parserStream.parse_cst(RULE_XPATH, ok);
+if (!ok) {
+    auto ft = parserStream.furthest_token();
+    std::string_view sv(reinterpret_cast<const char*>(ft.text.data()), ft.text.size());
+    MESSAGE("Failed at token index=", parserStream.furthest_token_index(),
+            " kind=", ft.kind, " text='", sv, "'");
+for (std::u8string_view rname : {u8"pathExpr", u8"relativePathExpr", u8"stepExpr", u8"axisStep", u8"forwardStep", u8"abbrevForwardStep", u8"nodeTest", u8"nameTest", u8"eqName"}) {
+    uint16_t rid = compiledParser.symbols.find(parserSrc, rname);
+    const auto* r = compiledParser.find_rule(rid);
+    std::cout << reinterpret_cast<const char*>(rname.data()) << " (id=" << rid << "): atoms=" << (r ? r->atoms.size() : 0) << "\n";
+    if (r) {
+        for (size_t a = 0; a < r->atoms.size(); ++a) {
+            std::cout << "  [" << a << "] kind=" << static_cast<int>(r->atoms[a].kind)
+                      << " sym=" << r->atoms[a].symbol_id
+                      << " quant=" << static_cast<int>(r->atoms[a].quantifier)
+                      << " depth=" << r->atoms[a].paren_depth
+                      << " match=" << r->atoms[a].match_index << "\n";
+        }
+    }
+}
+}
+    REQUIRE(ok);
+
+    const auto& vertices = std::get<0>(cst);
+    const auto& edges    = std::get<1>(cst);
+    CHECK(!vertices.empty());
+    CHECK(edges.size() + 1 == vertices.size()); // Tree invariant: E = V - 1
+
+    // Walk the resulting CST directly with cairns::dfs / cairns::graph_printer
+    auto rendered = cairns::render_graph<131072>(vertices, edges, 0);
+    CHECK(!rendered.empty());
 }
 
 TEST_CASE("test toml parse"){

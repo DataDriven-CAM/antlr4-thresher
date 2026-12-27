@@ -44,6 +44,6 @@ Example compile-time use:
 ```
 default namespace "sylvanmats::primeval"
 
-YOu can define your token enum or get them from the lexer and parser.
+You can define your token enum or get them from the lexer and parser.
 
 Note: implicit literals in parser rules are not supported
