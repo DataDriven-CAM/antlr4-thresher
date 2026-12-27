@@ -54,9 +54,10 @@ XPath31Lexer.g4 & XPath31Parser.g4 were generated at compile time andran over th
 ```
 successfully timing
 ```
-xpath3.1 expressions time: 0.0809024s loop time: 0.0810386s
+xpath3.1 expressions time: 0.0733663s loop time: 0.0735302s
 ```
 on my G74Sx ubuntu 24_04. A benchmark comparison is beig setup.
+This is 73.3 ms (~53.6 µs per expression, or ~18,600 expressions/sec) with zero heap allocations!
 
 
 Note: implicit literals in parser rules are not supported
