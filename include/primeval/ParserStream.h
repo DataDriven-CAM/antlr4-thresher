@@ -26,16 +26,24 @@ struct cst_edge {
     size_t target{0};
 };
 
-template <size_t MaxNodes = 2048, size_t MaxEdges = 2048, size_t MaxDepth = 128>
+template <size_t MaxNodes = 2048, size_t MaxEdges = 2048, size_t MaxDepth = 128, bool CollapseChains = false>
 struct cst_collector {
     using CSTType = std::tuple<
         cairns::fixed_stack<std::tuple<size_t, cst_node>, MaxNodes>,
         cairns::fixed_stack<cst_edge, MaxEdges>
     >;
 
+    struct Frame {
+        size_t vertex_idx{0};
+        size_t first_child_vertex{0};
+        size_t first_edge_idx{0};
+        uint16_t child_count{0};
+        uint16_t direct_token_count{0};
+    };
+
     cairns::fixed_stack<std::tuple<size_t, cst_node>, MaxNodes> vertices{};
     cairns::fixed_stack<cst_edge, MaxEdges> edges{};
-    cairns::fixed_stack<size_t, MaxDepth> parent_stack{};
+    cairns::fixed_stack<Frame, MaxDepth> parent_stack{};
 
     template <typename TokenKind>
     constexpr void on_enter_rule(uint16_t rule_id, const LexerToken<TokenKind>& tok) noexcept {
@@ -46,10 +54,22 @@ struct cst_collector {
             .start      = tok.start,
             .end        = tok.start
         });
+
+        size_t edge_idx = edges.size();
         if (!parent_stack.empty()) {
-            edges.push(cst_edge{.source = parent_stack.back(), .target = idx});
+            auto& parent = parent_stack.back();
+            if (parent.child_count == 0) {
+                parent.first_child_vertex = idx;
+                parent.first_edge_idx     = edge_idx;
+            }
+            parent.child_count++;
+            edges.push(cst_edge{.source = parent.vertex_idx, .target = idx});
         }
-        parent_stack.push(idx);
+
+        parent_stack.push(Frame{
+            .vertex_idx     = idx,
+            .first_edge_idx = edges.size()
+        });
     }
 
     template <typename TokenKind>
@@ -61,23 +81,59 @@ struct cst_collector {
             .start      = tok.start,
             .end        = tok.end
         });
+
+        size_t edge_idx = edges.size();
         if (!parent_stack.empty()) {
-            edges.push(cst_edge{.source = parent_stack.back(), .target = idx});
-            std::get<1>(vertices[parent_stack.back()]).end = tok.end;
+            auto& parent = parent_stack.back();
+            if (parent.child_count == 0) {
+                parent.first_child_vertex = idx;
+                parent.first_edge_idx     = edge_idx;
+            }
+            parent.child_count++;
+            parent.direct_token_count++;
+            edges.push(cst_edge{.source = parent.vertex_idx, .target = idx});
+            std::get<1>(vertices[parent.vertex_idx]).end = tok.end;
         }
     }
 
     template <typename TokenKind>
     constexpr void on_exit_rule(uint16_t /*rule_id*/, const LexerToken<TokenKind>& last_tok) noexcept {
+        if (parent_stack.empty()) return;
+
+        Frame frame = parent_stack.back();
+        parent_stack.pop();
+
+        auto& node = std::get<1>(vertices[frame.vertex_idx]);
+        if (last_tok.end >= node.start) {
+            node.end = last_tok.end;
+        }
+
+        // Collapse pass-through single-child rules (keep root node 0 intact)
+        if constexpr (CollapseChains) {
+            if (!parent_stack.empty() &&
+                frame.child_count == 1 &&
+                frame.direct_token_count == 0 &&
+                frame.first_child_vertex == frame.vertex_idx + 1) {
+
+                // Promote child's payload into wrapper's slot and fix outgoing child edges
+                std::get<1>(vertices[frame.vertex_idx]) = std::get<1>(vertices[frame.first_child_vertex]);
+                vertices.pop();
+
+                // Remove the edge (frame.vertex_idx -> frame.first_child_vertex) and reparent grandchildren
+                size_t remove_pos = frame.first_edge_idx;
+                for (size_t e = remove_pos; e + 1 < edges.size(); ++e) {
+                    edges[e] = edges[e + 1];
+                    if (edges[e].source == frame.first_child_vertex) {
+                        edges[e].source = frame.vertex_idx;
+                    }
+                }
+                edges.pop();
+            }
+        }
+
         if (!parent_stack.empty()) {
-            size_t node_idx = parent_stack.back();
-            parent_stack.pop();
-            if (last_tok.end >= std::get<1>(vertices[node_idx]).start) {
-                std::get<1>(vertices[node_idx]).end = last_tok.end;
-            }
-            if (!parent_stack.empty()) {
-                std::get<1>(vertices[parent_stack.back()]).end = std::get<1>(vertices[node_idx]).end;
-            }
+            std::get<1>(vertices[parent_stack.back().vertex_idx]).end =
+                std::get<1>(vertices[frame.vertex_idx]).end;
         }
     }
 
@@ -381,6 +437,11 @@ return true;
 cst_collector<4096, 4096, 256> collector{};
 ok = parse(start_rule_id, collector);
 return collector.result();
+}
+[[nodiscard]] constexpr auto parse_ast(uint16_t start_rule_id, bool& ok) noexcept {
+    cst_collector<4096, 4096, 256, true> collector{};
+    ok = parse(start_rule_id, collector);
+    return collector.result();
 }
 [[nodiscard]] constexpr size_t furthest_token_index() const noexcept { return max_furthest_pos_; }
 [[nodiscard]] constexpr LexerToken<TokenKind> furthest_token() const noexcept { return token_at(max_furthest_pos_); }

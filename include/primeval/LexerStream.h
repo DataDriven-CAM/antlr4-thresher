@@ -330,8 +330,13 @@ public:
             size_t best_len = 0;
             size_t best_rule = rules_.size();
 
+            char8_t lead = input_[cursor_];
+            const auto& candidates = (static_cast<uint8_t>(lead) < 128)
+                ? rules_.ascii_dispatch[static_cast<uint8_t>(lead)]
+                : rules_.non_ascii_dispatch;
+
             for (size_t r = 0; r < rules_.size(); ++r) {
-                if (rules_[r].is_fragment) continue;
+                if (!candidates[r]) continue; // O(1) bit check skips ~95% of rules immediately
                 size_t end_pos = cursor_;
                 if (match_rule_at(r, cursor_, end_pos)) {
                     size_t matched_len = end_pos - cursor_;
@@ -395,10 +400,11 @@ public:
     LexerStream(
         const CompiledLexer<TokenKind, MaxRules, MaxAtomsPerRule>&,
         std::u8string_view,
-        std::u8string_view
+        std::u8string_view,
+        bool = false
     ) -> LexerStream<
         TokenKind,
-        cairns::fixed_stack<CompiledLexerRule<TokenKind, MaxAtomsPerRule>, MaxRules>
+        CompiledLexer<TokenKind, MaxRules, MaxAtomsPerRule>
     >;
 
 } // namespace sylvanmats::primeval

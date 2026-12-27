@@ -202,6 +202,163 @@ namespace sylvanmats::primeval{
         }
     };
 
+    struct FirstByteMask {
+        std::array<bool, 128> ascii{};
+        bool non_ascii{false};
+        bool nullable{false}; // True if the atom/sequence can match 0 characters
+    };
+
+    template <typename Rules>
+    constexpr FirstByteMask compute_rule_first_set(
+        size_t rule_idx,
+        const Rules& rules,
+        std::u8string_view source,
+        uint8_t depth = 0
+    ) noexcept;
+
+    template <typename Rules>
+    constexpr FirstByteMask compute_atom_first_set(
+        const LexerAtom& atom,
+        const Rules& rules,
+        std::u8string_view source,
+        uint8_t depth
+    ) noexcept {
+        FirstByteMask out{};
+        if (depth > 16) return out;
+
+        switch (atom.kind) {
+            case LexerAtomKind::literal: {
+                std::u8string_view lit = source.substr(atom.start, atom.end - atom.start);
+                if (lit.empty()) {
+                    out.nullable = true;
+                    break;
+                }
+                size_t i = 0;
+                char32_t cp = decode_utf8_char(lit, i);
+                if (atom.negated) {
+                    for (size_t b = 0; b < 128; ++b) {
+                        if (static_cast<char32_t>(b) != cp) out.ascii[b] = true;
+                    }
+                    out.non_ascii = true;
+                } else {
+                    if (cp < 128) out.ascii[static_cast<size_t>(cp)] = true;
+                    else out.non_ascii = true;
+                }
+                break;
+            }
+            case LexerAtomKind::char_class: {
+                for (size_t b = 0; b < 128; ++b) {
+                    char32_t cp = static_cast<char32_t>(b);
+                    bool in_set = false;
+                    for (size_t r = 0; r < atom.char_ranges.size(); ++r) {
+                        if (cp >= atom.char_ranges[r].first && cp <= atom.char_ranges[r].last) {
+                            in_set = true;
+                            break;
+                        }
+                    }
+                    if (atom.negated) in_set = !in_set;
+                    if (in_set) out.ascii[b] = true;
+                }
+                if (atom.negated) {
+                    out.non_ascii = true;
+                } else {
+                    for (size_t r = 0; r < atom.char_ranges.size(); ++r) {
+                        if (atom.char_ranges[r].last >= 128) {
+                            out.non_ascii = true;
+                            break;
+                        }
+                    }
+                }
+                break;
+            }
+            case LexerAtomKind::identifier_ref: {
+                if (atom.ref_rule_index < rules.size()) {
+                    out = compute_rule_first_set(atom.ref_rule_index, rules, source, depth + 1);
+                }
+                break;
+            }
+            default:
+                break;
+        }
+
+        if (atom.quantifier == AtomQuantifier::optional || atom.quantifier == AtomQuantifier::star) {
+            out.nullable = true;
+        }
+        return out;
+    }
+
+    template <typename Rules>
+    constexpr FirstByteMask compute_sequence_first_set(
+        const auto& atoms,
+        size_t group_start,
+        size_t group_end,
+        uint16_t target_depth,
+        const Rules& rules,
+        std::u8string_view source,
+        uint8_t depth
+    ) noexcept {
+        FirstByteMask total{};
+        size_t branch_start = group_start;
+
+        while (branch_start <= group_end) {
+            size_t alt_idx = group_end;
+            for (size_t k = branch_start; k < group_end; ++k) {
+                if (atoms[k].kind == LexerAtomKind::alt && atoms[k].paren_depth == target_depth) {
+                    alt_idx = k;
+                    break;
+                }
+            }
+
+            // Walk prefix of this alternative until a non-nullable atom is hit
+            bool branch_nullable = true;
+            size_t idx = branch_start;
+            while (idx < alt_idx) {
+                const auto& atom = atoms[idx];
+                size_t next_idx = (atom.kind == LexerAtomKind::lparen) ? (atom.match_index + 1) : (idx + 1);
+
+                FirstByteMask step{};
+                if (atom.kind == LexerAtomKind::lparen) {
+                    step = compute_sequence_first_set(
+                        atoms, idx + 1, atom.match_index, atom.paren_depth, rules, source, depth + 1
+                    );
+                    if (atom.quantifier == AtomQuantifier::optional || atom.quantifier == AtomQuantifier::star) {
+                        step.nullable = true;
+                    }
+                } else {
+                    step = compute_atom_first_set(atom, rules, source, depth);
+                }
+
+                for (size_t b = 0; b < 128; ++b) {
+                    if (step.ascii[b]) total.ascii[b] = true;
+                }
+                if (step.non_ascii) total.non_ascii = true;
+
+                if (!step.nullable) {
+                    branch_nullable = false;
+                    break;
+                }
+                idx = next_idx;
+            }
+
+            if (branch_nullable) total.nullable = true;
+            if (alt_idx >= group_end) break;
+            branch_start = alt_idx + 1;
+        }
+
+        return total;
+    }
+
+    template <typename Rules>
+    constexpr FirstByteMask compute_rule_first_set(
+        size_t rule_idx,
+        const Rules& rules,
+        std::u8string_view source,
+        uint8_t depth
+    ) noexcept {
+        const auto& atoms = rules[rule_idx].atoms;
+        return compute_sequence_first_set(atoms, 0, atoms.size(), 0, rules, source, depth);
+    }
+
     template <
         typename TokenKind = uint16_t,
         size_t MaxRules = 256,
@@ -210,6 +367,8 @@ namespace sylvanmats::primeval{
     struct CompiledLexer {
         cairns::fixed_stack<CompiledLexerRule<TokenKind, MaxAtomsPerRule>, MaxRules> rules{};
         cairns::symbol_table<MaxRules, uint16_t> symbols{};
+        std::array<cairns::bit_set<MaxRules>, 128> ascii_dispatch{};
+        cairns::bit_set<MaxRules> non_ascii_dispatch{};
 
         [[nodiscard]] constexpr const auto& operator[](size_t idx) const noexcept {
             return rules[idx];
@@ -596,6 +755,19 @@ namespace sylvanmats::primeval{
             };
             cairns::dfs(vertices, edges, emitter, 0);
             link_lexer_rules(emitter.out.rules, source);
+            for (size_t r = 0; r < emitter.out.rules.size(); ++r) {
+                if (emitter.out.rules[r].is_fragment) continue;
+                FirstByteMask first = compute_rule_first_set(r, emitter.out.rules, source);
+                for (size_t b = 0; b < 128; ++b) {
+                    if (first.ascii[b]) {
+                        emitter.out.ascii_dispatch[b][r] = true;
+                    }
+                }
+                if (first.non_ascii) {
+                    emitter.out.non_ascii_dispatch[r] = true;
+                }
+            }
+
             return emitter.out;
         }
     };
