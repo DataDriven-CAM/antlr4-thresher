@@ -11,6 +11,7 @@
 #include <cairns/fixed_stack.h>
 #include <cairns/fixed_string.h>
 #include <cairns/symbol_table.h>
+#include <cairns/bit_set.h>
 #include "parse/SchemaType.h"
 #include "LexerGenerator.h"
 
@@ -36,12 +37,14 @@ struct ParserAtom {
     size_t end{0};
 };
 
-template <size_t MaxAtomsPerRule = 128>
+template <size_t MaxAtomsPerRule = 128, size_t MaxTokenKinds = 256>
 struct CompiledParserRule {
     uint16_t rule_id{0};
     size_t name_start{0};
     size_t name_end{0};
     bool is_left_recursive{false};
+    bool nullable{false};
+    cairns::bit_set<MaxTokenKinds> first_tokens{};
     cairns::fixed_stack<ParserAtom, MaxAtomsPerRule> atoms{};
 };
 
@@ -328,6 +331,89 @@ struct parser_emitter {
         }
     }
 
+constexpr void compute_first_sets() noexcept {
+    bool changed = true;
+    size_t guard = 0;
+
+    while (changed && guard++ < 64) {
+        changed = false;
+
+        for (size_t r = 0; r < out.rules.size(); ++r) {
+            auto& rule = out.rules[r];
+            bool rule_nullable = false;
+
+            auto eval_seq = [&](auto& self, size_t g_start, size_t g_end, uint16_t depth) -> bool {
+                bool any_branch_nullable = false;
+                size_t branch_start = g_start;
+
+                while (branch_start <= g_end) {
+                    size_t alt_idx = g_end;
+                    for (size_t k = branch_start; k < g_end; ++k) {
+                        if (rule.atoms[k].kind == ParserAtomKind::alt &&
+                            rule.atoms[k].paren_depth == depth) {
+                            alt_idx = k;
+                            break;
+                        }
+                    }
+
+                    bool branch_nullable = true;
+                    size_t idx = branch_start;
+                    while (idx < alt_idx) {
+                        const auto& atom = rule.atoms[idx];
+                        size_t next_idx = (atom.kind == ParserAtomKind::lparen)
+                            ? (atom.match_index + 1) : (idx + 1);
+                        bool atom_nullable = (atom.quantifier == AtomQuantifier::optional ||
+                                              atom.quantifier == AtomQuantifier::star);
+
+                        if (atom.kind == ParserAtomKind::eof_token) {
+                            if (!rule.first_tokens[0]) {
+                                rule.first_tokens[0] = true;
+                                changed = true;
+                            }
+                        } else if (atom.kind == ParserAtomKind::terminal) {
+                            if (atom.symbol_id < 256 && !rule.first_tokens[atom.symbol_id]) {
+                                rule.first_tokens[atom.symbol_id] = true;
+                                changed = true;
+                            }
+                        } else if (atom.kind == ParserAtomKind::nonterminal) {
+                            if (const auto* target = out.find_rule(atom.symbol_id)) {
+                                for (size_t t = 0; t < 256; ++t) {
+                                    if (target->first_tokens[t] && !rule.first_tokens[t]) {
+                                        rule.first_tokens[t] = true;
+                                        changed = true;
+                                    }
+                                }
+                                if (target->nullable) atom_nullable = true;
+                            }
+                        } else if (atom.kind == ParserAtomKind::lparen) {
+                            if (self(self, idx + 1, atom.match_index, atom.paren_depth)) {
+                                atom_nullable = true;
+                            }
+                        }
+
+                        if (!atom_nullable) {
+                            branch_nullable = false;
+                            break;
+                        }
+                        idx = next_idx;
+                    }
+
+                    if (branch_nullable) any_branch_nullable = true;
+                    if (alt_idx >= g_end) break;
+                    branch_start = alt_idx + 1;
+                }
+                return any_branch_nullable;
+            };
+
+            rule_nullable = eval_seq(eval_seq, 0, rule.atoms.size(), 0);
+            if (rule_nullable && !rule.nullable) {
+                rule.nullable = true;
+                changed = true;
+            }
+        }
+    }
+};
+
     constexpr void finalize() noexcept {
         // 1. Place rules at index (rule_id - 1) so out.find_rule(id) is O(1)
         size_t total_syms = out.symbols.size();
@@ -360,6 +446,7 @@ struct parser_emitter {
                 }
             }
         }
+        compute_first_sets();
 }
 };
 

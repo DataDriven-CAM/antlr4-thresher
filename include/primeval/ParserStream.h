@@ -26,7 +26,12 @@ struct cst_edge {
     size_t target{0};
 };
 
-template <size_t MaxNodes = 2048, size_t MaxEdges = 2048, size_t MaxDepth = 128, bool CollapseChains = false>
+template <
+    size_t MaxNodes = 2048,
+    size_t MaxEdges = 2048,
+    size_t MaxDepth = 128,
+    bool CollapseChains = false
+>
 struct cst_collector {
     using CSTType = std::tuple<
         cairns::fixed_stack<std::tuple<size_t, cst_node>, MaxNodes>,
@@ -36,7 +41,6 @@ struct cst_collector {
     struct Frame {
         size_t vertex_idx{0};
         size_t first_child_vertex{0};
-        size_t first_edge_idx{0};
         uint16_t child_count{0};
         uint16_t direct_token_count{0};
     };
@@ -55,21 +59,15 @@ struct cst_collector {
             .end        = tok.start
         });
 
-        size_t edge_idx = edges.size();
         if (!parent_stack.empty()) {
             auto& parent = parent_stack.back();
             if (parent.child_count == 0) {
                 parent.first_child_vertex = idx;
-                parent.first_edge_idx     = edge_idx;
             }
             parent.child_count++;
-            edges.push(cst_edge{.source = parent.vertex_idx, .target = idx});
         }
 
-        parent_stack.push(Frame{
-            .vertex_idx     = idx,
-            .first_edge_idx = edges.size()
-        });
+        parent_stack.push(Frame{.vertex_idx = idx});
     }
 
     template <typename TokenKind>
@@ -82,12 +80,10 @@ struct cst_collector {
             .end        = tok.end
         });
 
-        size_t edge_idx = edges.size();
         if (!parent_stack.empty()) {
             auto& parent = parent_stack.back();
             if (parent.child_count == 0) {
                 parent.first_child_vertex = idx;
-                parent.first_edge_idx     = edge_idx;
             }
             parent.child_count++;
             parent.direct_token_count++;
@@ -108,32 +104,23 @@ struct cst_collector {
             node.end = last_tok.end;
         }
 
-        // Collapse pass-through single-child rules (keep root node 0 intact)
         if constexpr (CollapseChains) {
             if (!parent_stack.empty() &&
                 frame.child_count == 1 &&
                 frame.direct_token_count == 0 &&
                 frame.first_child_vertex == frame.vertex_idx + 1) {
 
-                // Promote child's payload into wrapper's slot and fix outgoing child edges
+                // Child already reparented any of its own edges to frame.vertex_idx when it exited!
                 std::get<1>(vertices[frame.vertex_idx]) = std::get<1>(vertices[frame.first_child_vertex]);
                 vertices.pop();
-
-                // Remove the edge (frame.vertex_idx -> frame.first_child_vertex) and reparent grandchildren
-                size_t remove_pos = frame.first_edge_idx;
-                for (size_t e = remove_pos; e + 1 < edges.size(); ++e) {
-                    edges[e] = edges[e + 1];
-                    if (edges[e].source == frame.first_child_vertex) {
-                        edges[e].source = frame.vertex_idx;
-                    }
-                }
-                edges.pop();
             }
         }
 
+        // Emit the single edge to our parent now that frame.vertex_idx holds the final surviving node
         if (!parent_stack.empty()) {
-            std::get<1>(vertices[parent_stack.back().vertex_idx]).end =
-                std::get<1>(vertices[frame.vertex_idx]).end;
+            size_t parent_idx = parent_stack.back().vertex_idx;
+            edges.push(cst_edge{.source = parent_idx, .target = frame.vertex_idx});
+            std::get<1>(vertices[parent_idx]).end = std::get<1>(vertices[frame.vertex_idx]).end;
         }
     }
 
