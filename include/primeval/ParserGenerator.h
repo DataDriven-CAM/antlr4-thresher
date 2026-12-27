@@ -118,8 +118,9 @@ struct parser_emitter {
 
     bool in_rule_rhs{false};
     bool after_pound_label{false};
+    bool last_was_rbrace{false};
     size_t current_rule_vertex{0};
-    cairns::fixed_stack<uint16_t, 32> paren_stack{};
+    cairns::fixed_stack<uint16_t, 128> paren_stack{};
 
     [[nodiscard]] constexpr std::u8string_view slice(const sylvanmats::metaphrase::g4_marker& m) const noexcept {
         if (m.end >= m.start && m.end <= parser_source.size()) {
@@ -161,7 +162,9 @@ struct parser_emitter {
                 break;
             }
             case CAIRN_MARKER_RBRACE: {
-                // Ignore { ... } semantic predicates and embedded actions
+                if (in_rule_rhs) {
+                    last_was_rbrace = true; // Ignore { ... } semantic predicate/action
+                }
                 break;
             }
             case CAIRN_MARKER_RPARENTHESE: { // '('
@@ -200,6 +203,11 @@ struct parser_emitter {
             case CAIRN_MARKER_QUESTION_MARK:
             case CAIRN_MARKER_STAR:
             case CAIRN_MARKER_PLUS: {
+                if (marker.marker == CAIRN_MARKER_QUESTION_MARK && last_was_rbrace) {
+                    last_was_rbrace = false; // Consume '?' belonging to '{ ... }?' semantic predicate
+                    break;
+                }
+                last_was_rbrace = false;
                 if (in_rule_rhs && !raw_rules.empty() && !raw_rules.back().atoms.empty()) {
                     auto& atoms = raw_rules.back().atoms;
                     auto& last  = atoms.back();

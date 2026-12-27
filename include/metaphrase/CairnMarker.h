@@ -96,22 +96,32 @@ namespace sylvanmats::metaphrase{
                         cursor++;
                         continue;
                     }
-                    else if(buffer[cursor]=='{'){
-                        size_t parentIndex=parentStack.size()-1;
-                        size_t startOffset=cursor;
-                        while(cursor<buffer.size() && buffer[cursor]!='}'){cursor++;};
+                    else if (buffer[cursor] == '{') {
+                        size_t startOffset = cursor;
+                        size_t brace_depth = 1;
+                        cursor++; // skip opening '{'
+                        while (cursor < buffer.size() && brace_depth > 0) {
+                            if (buffer[cursor] == '{') {
+                                brace_depth++;
+                            } else if (buffer[cursor] == '}') {
+                                brace_depth--;
+                                if (brace_depth == 0) break;
+                            }
+                            cursor++;
+                        }
                         size_t idx1 = vertices.size();
-                        vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_RBRACE, .parent=parentStack.back(), .start=startOffset, .end=cursor});
-                        edges.emplace(parentStack.back(), idx1,  EDGE_EQ, MODE_DEFAULT);
-                        // parentStack.push(std::get<0>(vertices.back()));
-                        while(parentStack.size()>1 && parentStack.size()>=parentIndex)parentStack.pop();
+                        vertices.emplace(idx1, g4_marker{
+                            .marker = CAIRN_MARKER_RBRACE,
+                            .parent = parentStack.back(),
+                            .start  = startOffset,
+                            .end    = cursor
+                        });
+                        edges.emplace(parentStack.back(), idx1, EDGE_EQ, MODE_DEFAULT);
+                        if (cursor < buffer.size()) {
+                            cursor++; // skip closing '}'
+                        }
+                        continue;
                     }
-                    // else if(buffer[cursor]=='}'){
-                    //     size_t idx1 = vertices.size();
-                    //     vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_LBRACE, .parent=parentStack.back(), .start=cursor, .end=cursor});
-                    //     edges.emplace(parentStack.back(), idx1,  EDGE_EQ, MODE_DEFAULT);
-                    //     if(parentStack.size()>1)parentStack.pop();
-                    // }
                     else if(buffer[cursor]=='('){
                         size_t idx1 = vertices.size();
                         vertices.emplace(idx1, g4_marker{.marker=CAIRN_MARKER_RPARENTHESE, .parent=parentStack.back(), .start=cursor, .end=cursor});
