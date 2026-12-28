@@ -286,35 +286,104 @@ private:
         return false;
     }
 
-    [[nodiscard]] constexpr bool match_sequence(
-        const auto& atoms, size_t group_start, size_t group_end,
-        uint16_t target_depth, size_t pos, size_t& out_pos
-    ) noexcept {
-        size_t choice_slot = choices_.size();
-        choices_.push(0);
+[[nodiscard]] constexpr bool match_sequence(
+    const auto& atoms, size_t group_start, size_t group_end,
+    uint16_t target_depth, size_t pos, size_t& out_pos
+) noexcept {
+    size_t first_alt = find_next_alt(atoms, group_start, group_end, target_depth);
+    if (first_alt >= group_end) {
+        // Single-branch group: skip choices_ push/pop completely
+        return match_branch(atoms, group_start, group_end, pos, out_pos);
+    }
 
-        uint16_t alt_num = 0;
-        size_t branch_start = group_start;
-        while (branch_start <= group_end) {
-            truncate_choices(choice_slot + 1);
-            choices_[choice_slot] = alt_num;
-            size_t alt_idx = find_next_alt(atoms, branch_start, group_end, target_depth);
-            if (match_branch(atoms, branch_start, alt_idx, pos, out_pos)) {
-                return true;
-            }
-            if (alt_idx >= group_end) break;
-            branch_start = alt_idx + 1;
-            ++alt_num;
+    size_t choice_slot = choices_.size();
+    choices_.push(0);
+
+    uint16_t alt_num = 0;
+    size_t branch_start = group_start;
+    size_t alt_idx = first_alt;
+    while (branch_start <= group_end) {
+        truncate_choices(choice_slot + 1);
+        choices_[choice_slot] = alt_num;
+        if (match_branch(atoms, branch_start, alt_idx, pos, out_pos)) {
+            return true;
         }
-        truncate_choices(choice_slot);
-        return false;
+        if (alt_idx >= group_end) break;
+        branch_start = alt_idx + 1;
+        alt_idx = find_next_alt(atoms, branch_start, group_end, target_depth);
+        ++alt_num;
+    }
+    truncate_choices(choice_slot);
+    return false;
+}
+
+template <typename Visitor>
+constexpr void emit_sequence(
+    const auto& atoms, size_t group_start, size_t group_end,
+    uint16_t target_depth, size_t& pos, Visitor& visitor
+) const noexcept {
+    size_t first_alt = find_next_alt(atoms, group_start, group_end, target_depth);
+    if (first_alt >= group_end) {
+        emit_branch(atoms, group_start, group_end, pos, visitor);
+        return;
     }
 
-    [[nodiscard]] constexpr bool match_rule(uint16_t rule_id, size_t pos, size_t& out_pos) noexcept {
-        const auto* rule = parser_.find_rule(rule_id);
-        if (rule == nullptr) return false;
-        return match_sequence(rule->atoms, 0, rule->atoms.size(), 0, pos, out_pos);
+    uint16_t chosen_alt = choices_[const_cast<ParserStream*>(this)->replay_cursor_++];
+    uint16_t alt_num = 0;
+    size_t branch_start = group_start;
+    size_t alt_idx = first_alt;
+    while (branch_start <= group_end) {
+        if (alt_num == chosen_alt) {
+            emit_branch(atoms, branch_start, alt_idx, pos, visitor);
+            return;
+        }
+        if (alt_idx >= group_end) break;
+        branch_start = alt_idx + 1;
+        alt_idx = find_next_alt(atoms, branch_start, group_end, target_depth);
+        ++alt_num;
     }
+}
+
+[[nodiscard]] constexpr bool match_rule(uint16_t rule_id, size_t pos, size_t& out_pos) noexcept {
+    const auto* rule = parser_.find_rule(rule_id);
+    if (rule == nullptr) return false;
+
+    const auto& tok = token_at(pos);
+    uint16_t lookahead = tok.is_eof() ? 0 : static_cast<uint16_t>(tok.kind);
+
+    if (!rule->nullable && lookahead < 256 && !rule->first_tokens[lookahead]) {
+        return false; // O(1) whole-rule rejection
+    }
+
+    // Fast path: single top-level alternative needs no choice_slot on choices_
+    if (!rule->has_top_level_alts) {
+        if (rule->top_branches.empty()) {
+            out_pos = pos;
+            return true;
+        }
+        const auto& br = rule->top_branches[0];
+        return match_branch(rule->atoms, br.start_atom, br.end_atom, pos, out_pos);
+    }
+
+    // Multi-alternative path: prune non-matching branches via br.first_tokens
+    size_t choice_slot = choices_.size();
+    choices_.push(0);
+
+    for (uint16_t b = 0; b < static_cast<uint16_t>(rule->top_branches.size()); ++b) {
+        const auto& br = rule->top_branches[b];
+        if (!br.nullable && lookahead < 256 && !br.first_tokens[lookahead]) {
+            continue; // Skip entire alternative in 1 CPU bit-test!
+        }
+        truncate_choices(choice_slot + 1);
+        choices_[choice_slot] = b;
+        if (match_branch(rule->atoms, br.start_atom, br.end_atom, pos, out_pos)) {
+            return true;
+        }
+    }
+
+    truncate_choices(choice_slot);
+    return false;
+}
 
     // --- Phase 2: Zero-Backtracking Deterministic Visitor Emission ---
 
@@ -361,38 +430,31 @@ private:
         }
     }
 
-    template <typename Visitor>
-    constexpr void emit_sequence(
-        const auto& atoms, size_t group_start, size_t group_end,
-        uint16_t target_depth, size_t& pos, Visitor& visitor
-    ) const noexcept {
-        uint16_t chosen_alt = choices_[const_cast<ParserStream*>(this)->replay_cursor_++];
-        uint16_t alt_num = 0;
-        size_t branch_start = group_start;
-        while (branch_start <= group_end) {
-            size_t alt_idx = find_next_alt(atoms, branch_start, group_end, target_depth);
-            if (alt_num == chosen_alt) {
-                emit_branch(atoms, branch_start, alt_idx, pos, visitor);
-                return;
-            }
-            if (alt_idx >= group_end) break;
-            branch_start = alt_idx + 1;
-            ++alt_num;
+template <typename Visitor>
+constexpr void emit_rule(uint16_t rule_id, size_t& pos, Visitor& visitor) const noexcept {
+    const auto* rule = parser_.find_rule(rule_id);
+    if (rule == nullptr) return;
+    if constexpr (requires { visitor.on_enter_rule(rule_id, token_at(pos)); }) {
+        visitor.on_enter_rule(rule_id, token_at(pos));
+    }
+
+    if (!rule->has_top_level_alts) {
+        if (!rule->top_branches.empty()) {
+            const auto& br = rule->top_branches[0];
+            emit_branch(rule->atoms, br.start_atom, br.end_atom, pos, visitor);
+        }
+    } else {
+        uint16_t chosen_b = choices_[const_cast<ParserStream*>(this)->replay_cursor_++];
+        if (chosen_b < rule->top_branches.size()) {
+            const auto& br = rule->top_branches[chosen_b];
+            emit_branch(rule->atoms, br.start_atom, br.end_atom, pos, visitor);
         }
     }
 
-    template <typename Visitor>
-    constexpr void emit_rule(uint16_t rule_id, size_t& pos, Visitor& visitor) const noexcept {
-        const auto* rule = parser_.find_rule(rule_id);
-        if (rule == nullptr) return;
-        if constexpr (requires { visitor.on_enter_rule(rule_id, token_at(pos)); }) {
-            visitor.on_enter_rule(rule_id, token_at(pos));
-        }
-        emit_sequence(rule->atoms, 0, rule->atoms.size(), 0, pos, visitor);
-        if constexpr (requires { visitor.on_exit_rule(rule_id, token_at(pos > 0 ? pos - 1 : pos)); }) {
-            visitor.on_exit_rule(rule_id, token_at(pos > 0 ? pos - 1 : pos));
-        }
+    if constexpr (requires { visitor.on_exit_rule(rule_id, token_at(pos > 0 ? pos - 1 : pos)); }) {
+        visitor.on_exit_rule(rule_id, token_at(pos > 0 ? pos - 1 : pos));
     }
+}
 
 public:
     template <typename LexerStreamType>
@@ -407,19 +469,27 @@ if (tokens_.empty() || !tokens_.back().is_eof()) {
 tokens_.push(LexerToken<TokenKind>{});
 }
 }
+
+[[nodiscard]] constexpr bool recognize(uint16_t start_rule_id) noexcept {
+    truncate_choices(0);
+    max_furthest_pos_ = 0;
+    size_t end_pos = 0;
+    return match_rule(start_rule_id, 0, end_pos);
+}
+
 template <typename Visitor>
 [[nodiscard]] constexpr bool parse(uint16_t start_rule_id, Visitor& visitor) noexcept {
-truncate_choices(0);
-max_furthest_pos_ = 0;
-size_t end_pos = 0;
-if (!match_rule(start_rule_id, 0, end_pos)) {
-return false;
+    if (!recognize(start_rule_id)) {
+        return false;
+    }
+    if constexpr (!std::is_empty_v<std::remove_cvref_t<Visitor>>) {
+        replay_cursor_ = 0;
+        size_t emit_pos = 0;
+        emit_rule(start_rule_id, emit_pos, visitor);
+    }
+    return true;
 }
-replay_cursor_ = 0;
-size_t emit_pos = 0;
-emit_rule(start_rule_id, emit_pos, visitor);
-return true;
-}
+
 [[nodiscard]] constexpr auto parse_cst(uint16_t start_rule_id, bool& ok) noexcept {
 cst_collector<4096, 4096, 256> collector{};
 ok = parse(start_rule_id, collector);
