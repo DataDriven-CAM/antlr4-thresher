@@ -1,3 +1,4 @@
+[![Test Status](https://github.com/DataDriven-CAM/antlr4-thresher/actions/workflows/test.yml/badge.svg)](https://github.com/DataDriven-CAM/antlr4-thresher/actions/workflows/test.yml)
 # antlr4-thresher lexer/parser in c++ compiler
 
 Compile-time g4 reader and lexerparser generator using modern c++ advantages.
