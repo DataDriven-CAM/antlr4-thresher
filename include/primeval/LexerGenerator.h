@@ -11,7 +11,7 @@
 #include <cairns/fixed_stack.h>
 #include <cairns/fixed_string.h>
 #include <cairns/symbol_table.h>
-#include "parse/SchemaType.h"
+#include "metaphrase/SchemaType.h"
 
 namespace sylvanmats::primeval{
 

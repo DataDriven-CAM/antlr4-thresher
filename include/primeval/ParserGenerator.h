@@ -12,8 +12,8 @@
 #include <cairns/fixed_string.h>
 #include <cairns/symbol_table.h>
 #include <cairns/bit_set.h>
-#include "parse/SchemaType.h"
-#include "LexerGenerator.h"
+#include "metaphrase/SchemaType.h"
+#include "primeval/LexerGenerator.h"
 
 namespace sylvanmats::primeval {
 

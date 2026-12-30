@@ -9,7 +9,7 @@
 #include "cairns/fixed_stack.h"
 #include "cairns/fixed_accumulator.h"
 
-#include "parse/SchemaType.h"
+#include "metaphrase/SchemaType.h"
 
 namespace sylvanmats::metaphrase{
 

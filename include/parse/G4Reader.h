@@ -26,7 +26,7 @@
 
 #include "parse/dag_graph.h"
 #include "parse/Exception.h"
-#include "parse/SchemaType.h"
+#include "parse/Antlr4Type.h"
 
 #include "metaphrase/CairnMarker.h"
 #include "cairns/graph_printer.h"
