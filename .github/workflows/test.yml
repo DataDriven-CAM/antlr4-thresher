@@ -69,7 +69,7 @@ jobs:
 
     - name: Build Core Library (Root Makefile)
       run: |
-        make
+        make -j$(nproc)
 
     - name: Build Local test-gbnf-validator
       run: |
@@ -80,7 +80,7 @@ jobs:
         
         # Fix: Use LLAMA_BUILD_TESTS instead of GGML_BUILD_TESTS
         cmake -B build -DGGML_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TESTS=ON
-        cmake --build build --target test-gbnf-validator
+        cmake --build build --parallel $(nproc) --target test-gbnf-validator
         
         # Add the generated binary directory directly to the runner profile path
         echo "${{ github.workspace }}/cpp_modules/llama/build/bin" >> $GITHUB_PATH 
@@ -91,7 +91,7 @@ jobs:
 
         pwd
         mkdir -p build/src
-        make
+        make -j$(nproc)
         cd ..
 
     - name: Run Test Suite via cnpm

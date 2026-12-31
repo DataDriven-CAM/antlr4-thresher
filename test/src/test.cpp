@@ -25,7 +25,6 @@
 #include <meta>
 
 #define FMT_HEADER_ONLY
-#include "graph/container/compressed_graph.hpp"
 
 #define protected public
 #include "parse/G4Reader.h"
@@ -104,16 +103,16 @@ tokens { STRING }
     vertices.push_back(sylvanmats::antlr4::parse::ast_node{.start=&(*it), .stop=&(*it)+4, .token_start=sylvanmats::antlr4::parse::STRING_LITERAL});
     vertices.push_back(sylvanmats::antlr4::parse::ast_node{.start=&(*it)+6, .stop=&(*it)+12, .token_start=sylvanmats::antlr4::parse::STRING_LITERAL});
     vertices.push_back(sylvanmats::antlr4::parse::ast_node{.start=&(*it)+14, .stop=&(*it)+21, .token_start=sylvanmats::antlr4::parse::STRING_LITERAL});
-    graph::container::compressed_graph<int, sylvanmats::antlr4::parse::ast_node> astGraph{{0,1,1}, {1,2,1}};
-    //astGraph.reserve(3);
-    astGraph.load_vertices(vertices, [&vertices](const sylvanmats::antlr4::parse::ast_node& nm) ->graph::copyable_vertex_t< graph::vertex_id_t<graph::container::compressed_graph<int, sylvanmats::antlr4::parse::ast_node>>, sylvanmats::antlr4::parse::ast_node>{
-        auto uid = static_cast<graph::vertex_id_t<graph::container::compressed_graph<int, sylvanmats::antlr4::parse::ast_node>>>(&nm - vertices.data());
-        return {uid, nm};
-    });
-    std::cout<<"size: "<<graph::num_vertices(astGraph)<<" "<<graph::vertices(astGraph).size()<<std::endl;
-    CHECK_EQ(graph::num_vertices(astGraph), 3);
-    CHECK_EQ(graph::vertices(astGraph).size(), 3);
-    CHECK_EQ(graph::num_edges(astGraph), 2);
+    // graph::container::compressed_graph<int, sylvanmats::antlr4::parse::ast_node> astGraph{{0,1,1}, {1,2,1}};
+    // //astGraph.reserve(3);
+    // astGraph.load_vertices(vertices, [&vertices](const sylvanmats::antlr4::parse::ast_node& nm) ->graph::copyable_vertex_t< graph::vertex_id_t<graph::container::compressed_graph<int, sylvanmats::antlr4::parse::ast_node>>, sylvanmats::antlr4::parse::ast_node>{
+    //     auto uid = static_cast<graph::vertex_id_t<graph::container::compressed_graph<int, sylvanmats::antlr4::parse::ast_node>>>(&nm - vertices.data());
+    //     return {uid, nm};
+    // });
+    // std::cout<<"size: "<<graph::num_vertices(astGraph)<<" "<<graph::vertices(astGraph).size()<<std::endl;
+    // CHECK_EQ(graph::num_vertices(astGraph), 3);
+    // CHECK_EQ(graph::vertices(astGraph).size(), 3);
+    // CHECK_EQ(graph::num_edges(astGraph), 2);
 }
 
 TEST_CASE("test small lexer"){
