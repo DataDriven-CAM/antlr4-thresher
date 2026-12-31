@@ -96,5 +96,6 @@ jobs:
 
     - name: Run Test Suite via cnpm
       run: |
+        export LD_LIBRARY_PATH=`pwd`:${LD_LIBRARY_PATH}
         # Executes the package.json test script directly via cnpm
         cnpm test
