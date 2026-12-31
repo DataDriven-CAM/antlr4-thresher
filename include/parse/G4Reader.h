@@ -24,7 +24,6 @@
 #include <ranges>
 #include <stack>
 
-#include "parse/dag_graph.h"
 #include "parse/Exception.h"
 #include "parse/Antlr4Type.h"
 
@@ -40,9 +39,9 @@ namespace sylvanmats::antlr4::parse {
 
     class G4Reader{
     protected:
-        G dagGraph;
-        std::vector<ast_node> vertices;
-        std::vector<std::tuple<graph::vertex_id_t<G>, graph::vertex_id_t<G>, int>> edges;
+        // G dagGraph;
+        // std::vector<ast_node> vertices;
+        // std::vector<std::tuple<graph::vertex_id_t<G>, graph::vertex_id_t<G>, int>> edges;
         std::stack<size_t> associates;
         
         std::filesystem::path directory="./";
@@ -54,8 +53,8 @@ namespace sylvanmats::antlr4::parse {
         G4Reader() = default;
         G4Reader(const G4Reader& orig) = delete;
         virtual ~G4Reader() = default;
-        void operator()(std::filesystem::path& filePath, std::function<void(std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options, G& dagGraph)> apply);
-        void operator()(std::u16string& utf16, std::function<void(std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options, G& dagGraph)> apply);
+        void operator()(std::filesystem::path& filePath, std::function<void(std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options)> apply);
+        void operator()(std::u16string& utf16, std::function<void(std::u16string& utf16, std::unordered_map<std::u16string, std::u16string>& options)> apply);
         void display();
 
         template<size_t N>
@@ -131,22 +130,22 @@ namespace sylvanmats::antlr4::parse {
 
         std::function<bool(std::u16string::const_iterator&)> Not = [&](std::u16string::const_iterator& it) {std::u16string::const_iterator temp=it; bool ret=Tilde(temp); if(ret)it=temp;return ret;};
 
-        bool DocComment(TOKEN token, PARSE_MODE mode, std::u16string::const_iterator& it){
-                if(std::u16ncmp(&(*it), u"/**", 3)==0){
-                   std::advance(it, 3);
-                    bool hitStop=false;
-                    while(!hitStop && it!=itEnd){
-                        if(std::u16ncmp(&(*it), u"*/", 2)==0){
-                            std::advance(it, 2);
-                            //astNode[n].stop=&(*it);
-                            hitStop=true;
-                        }
-                        else ++it;
-                    }
-                    return true;
-                }
-                else return false;
-        };
+        // bool DocComment(TOKEN token, PARSE_MODE mode, std::u16string::const_iterator& it){
+        //         if(std::u16ncmp(&(*it), u"/**", 3)==0){
+        //            std::advance(it, 3);
+        //             bool hitStop=false;
+        //             while(!hitStop && it!=itEnd){
+        //                 if(std::u16ncmp(&(*it), u"*/", 2)==0){
+        //                     std::advance(it, 2);
+        //                     //astNode[n].stop=&(*it);
+        //                     hitStop=true;
+        //                 }
+        //                 else ++it;
+        //             }
+        //             return true;
+        //         }
+        //         else return false;
+        // };
 
         bool BlockComment(std::u16string::const_iterator& it){
             if(std::u16ncmp(&(*it), u"/*", 2)==0){

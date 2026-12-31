@@ -1,8 +1,6 @@
 #pragma once
 
 
-#include "graph/container/compressed_graph.hpp"
-
 namespace sylvanmats::antlr4::parse {
     enum TOKEN{
         ROOT,
@@ -83,5 +81,5 @@ namespace sylvanmats::antlr4::parse {
       bool skip=false;
     };
 
-    using G = graph::container::compressed_graph<int, ast_node>;
+    // using G = graph::container::compressed_graph<int, ast_node>;
 }

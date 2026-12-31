@@ -11,7 +11,6 @@
   "devDependencies": {
     "doctest": "onqtam/doctest",
     "fmt": "fmtlib/fmt",
-    "expected" : "TartanLlama/expected",
     "amet": "Sylvan-Materials/amet",
     "grammars-v4": "antlr/grammars-v4",
     "llama": "ggml-org/llama.cpp"

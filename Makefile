@@ -6,7 +6,7 @@ ifeq ($(OS),Windows_NT)
 endif
 LD=ld.exe
 
-MODULE_DIRECTORY ?= ./cpp_modules/
+MODULE_DIRECTORY ?= ./cpp_modules
 OPT_FLAGS ?= -O3 -fhardened
 
 all: build/src/parse/G4Reader.o build/src/dsl/Morpher.o $(libprefix)antlr4thresher.$(ext)

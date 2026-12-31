@@ -22,7 +22,7 @@ namespace sylvanmats::dsl{
         std::u16string whileInc{};
         std::u16string tempInc=u"temp++";
         std::u16string orReset=u"";
-        sylvanmats::antlr4::parse::TOKEN tokens=sylvanmats::antlr4::parse::TOKEN::ROOT;
+        // sylvanmats::antlr4::parse::TOKEN tokens=sylvanmats::antlr4::parse::TOKEN::ROOT;
 
     public:
         Morpher() = delete;
@@ -30,18 +30,18 @@ namespace sylvanmats::dsl{
         Morpher(const Morpher& orig) = delete;
         virtual ~Morpher() = default;
         
-        void operator()(std::u16string& g4Buffer, sylvanmats::antlr4::parse::G& dagGraph);
+        // void operator()(std::u16string& g4Buffer, sylvanmats::antlr4::parse::G& dagGraph);
 
     private:
         bool skip=false;
         std::vector<std::u16string> currentMode;
-        void operator()(std::u16string& g4Buffer, sylvanmats::antlr4::parse::G& dagGraph, graph::vertex_id_t<sylvanmats::antlr4::parse::G> vid);
-        bool recurseLexerRule(std::u16string& g4Buffer, sylvanmats::antlr4::parse::G& dagGraph, graph::vertex_id_t<sylvanmats::antlr4::parse::G> sourceid, std::vector<std::u16string>& expr);
+        // void operator()(std::u16string& g4Buffer, sylvanmats::antlr4::parse::G& dagGraph, graph::vertex_id_t<sylvanmats::antlr4::parse::G> vid);
+        // bool recurseLexerRule(std::u16string& g4Buffer, sylvanmats::antlr4::parse::G& dagGraph, graph::vertex_id_t<sylvanmats::antlr4::parse::G> sourceid, std::vector<std::u16string>& expr);
     };
 
         template <typename T, typename E>
      std::vector<std::string_view> inject_graph(const T& obj, const E& enumeration) {
-        std::cout << "injecting graph..." << std::endl;
+        // std::cout << "injecting graph..." << std::endl;
 
         std::vector<std::string_view> enumList; 
         template for (constexpr auto e : std::define_static_array(std::meta::enumerators_of(^^E))) {

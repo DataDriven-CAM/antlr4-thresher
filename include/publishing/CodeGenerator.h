@@ -409,7 +409,6 @@ namespace sylvanmats::publishing{
             if(tokenVocab.empty())edgeList.clear();
             auto elArg= fmt::arg("edge_list", edgeList);
             auto mArg=fmt::arg("modes", modes);
-            std::cout<<"total modes#:  "<<modes.size()<<std::endl;
             auto lrArg=fmt::arg("lexer_rules", lexerRuleClasses);
             auto prArg=fmt::arg("parser_rules", parserRuleClasses);
             auto llArg=fmt::arg("lexer_ladder", ladderRules);

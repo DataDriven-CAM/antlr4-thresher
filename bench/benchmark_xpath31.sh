@@ -27,8 +27,6 @@ java -Xmx500M -cp $CLASSPATH org.antlr.v4.Tool -Dlanguage=Cpp -no-visitor -no-li
     -I/home/roger/sylvanmats/antlr4-thresher/external/cairns/include \
     -I/tmp/bench_xpath31/gen \
     -I/home/roger/.cnpm/cpp_modules/antlr4/runtime/Cpp/run/include/antlr4-runtime \
-    -I/home/roger/.cnpm/cpp_modules/expected/include \
-    -I/home/roger/.cnpm/cpp_modules/graph-v3/include \
     /tmp/bench_xpath31/benchmark_xpath31.cpp \
     /tmp/bench_xpath31/gen/XPath31Lexer.cpp \
     /tmp/bench_xpath31/gen/XPath31Parser.cpp \
