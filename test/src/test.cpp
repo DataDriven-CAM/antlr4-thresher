@@ -34,8 +34,6 @@
 #include "primeval/ParserGenerator.h"
 #include "primeval/ParserStream.h"
 
-#include "graph/views/dfs.hpp"
-
 #include "mio/mmap.hpp"
 
 void handle_contract_violation(const std::contracts::contract_violation& violation) noexcept {
